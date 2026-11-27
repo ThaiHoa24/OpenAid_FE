@@ -17,7 +17,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="vi">
+    <html lang="vi" data-scroll-behavior="smooth">
       <body className="antialiased bg-[#FAF9F6] text-[#1C2B24] min-h-screen flex flex-col font-sans selection:bg-[#F28C1B]/20 selection:text-[#1F4D36]">
         <LanguageProvider>
           <ToastProvider>

@@ -1,0 +1,130 @@
+.chatCanvasBg {
+  background-color: #F8FBF8;
+  background-image: radial-gradient(rgba(31, 77, 54, 0.065) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+.welcomeAura {
+  background:
+    radial-gradient(ellipse 68% 52% at 50% 18%, rgba(218, 241, 222, 0.72) 0%, rgba(237, 248, 239, 0.34) 48%, transparent 80%),
+    radial-gradient(ellipse 40% 30% at 80% 72%, rgba(242, 140, 27, 0.06) 0%, transparent 72%);
+}
+
+@keyframes chatFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes chatFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes typingBounce {
+  0%, 80%, 100% {
+    transform: translateY(0);
+    opacity: 0.4;
+  }
+  40% {
+    transform: translateY(-4px);
+    opacity: 1;
+  }
+}
+
+.fadeIn {
+  animation: chatFadeIn 260ms ease-out both;
+}
+
+.fadeUp {
+  animation: chatFadeUp 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.stagger1 {
+  animation: chatFadeUp 380ms cubic-bezier(0.22, 1, 0.36, 1) 60ms both;
+}
+
+.stagger2 {
+  animation: chatFadeUp 380ms cubic-bezier(0.22, 1, 0.36, 1) 120ms both;
+}
+
+.stagger3 {
+  animation: chatFadeUp 380ms cubic-bezier(0.22, 1, 0.36, 1) 180ms both;
+}
+
+.stagger4 {
+  animation: chatFadeUp 380ms cubic-bezier(0.22, 1, 0.36, 1) 240ms both;
+}
+
+.messageEnter {
+  animation: chatFadeUp 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.typingDot {
+  animation: typingBounce 1.25s infinite ease-in-out;
+}
+
+.typingDot2 {
+  animation: typingBounce 1.25s infinite ease-in-out 160ms;
+}
+
+.typingDot3 {
+  animation: typingBounce 1.25s infinite ease-in-out 320ms;
+}
+
+.floatingSnap {
+  transition:
+    left 300ms cubic-bezier(0.22, 1, 0.36, 1),
+    top 300ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 180ms ease;
+}
+
+.chatScroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(31, 77, 54, 0.18) transparent;
+}
+
+.chatScroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+.chatScroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.chatScroll::-webkit-scrollbar-thumb {
+  background-color: rgba(31, 77, 54, 0.18);
+  border-radius: 999px;
+}
+
+.chatScroll::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(31, 77, 54, 0.32);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fadeIn,
+  .fadeUp,
+  .stagger1,
+  .stagger2,
+  .stagger3,
+  .stagger4,
+  .messageEnter,
+  .typingDot,
+  .typingDot2,
+  .typingDot3 {
+    animation: none !important;
+  }
+
+  .floatingSnap {
+    transition: none !important;
+  }
+}

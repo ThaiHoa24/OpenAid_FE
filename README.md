@@ -1,8 +1,8 @@
-# OpenAid Frontend — Nền Tảng Điều Phối Cứu Trợ Hiện Vật & Tình Nguyện Minh Bạch
+# OpenAid Frontend — Nền Tảng Điều Phối Cứu Trợ Hiện Vật, Tình Nguyện & Trợ Lý AI Minh Bạch
 
-OpenAid là nền tảng quản trị và điều phối chuỗi cung ứng cứu trợ hiện vật kết hợp vận hành đội ngũ tình nguyện viên thực địa. Hệ thống giải quyết bài toán cốt lõi về **tính minh bạch và liên kết khép kín** trong hoạt động từ thiện: từ lúc phát động chiến dịch, nhà hảo tâm cam kết gửi hiện vật, tiếp nhận nhập kho, đóng gói lô hàng, điều phối chuyến xe, phân công đội ngũ tình nguyện viên đến khi bàn giao tận tay đồng bào và tra cứu theo dõi bằng **Mã Vận Đơn (Tracking ID)** độc bản.
+OpenAid là nền tảng quản trị và điều phối chuỗi cung ứng cứu trợ hiện vật kết hợp vận hành đội ngũ tình nguyện viên thực địa và **trợ lý ảo OpenAid AI**. Hệ thống giải quyết bài toán cốt lõi về **tính minh bạch và liên kết khép kín** trong hoạt động từ thiện: từ lúc phát động chiến dịch, nhà hảo tâm cam kết gửi hiện vật, tiếp nhận nhập kho, đóng gói lô hàng, điều phối chuyến xe, phân công đội ngũ tình nguyện viên đến khi bàn giao tận tay đồng bào và tra cứu theo dõi bằng **Mã Vận Đơn (Tracking ID)** độc bản hoặc hỏi trực tiếp trợ lý AI.
 
-Ứng dụng Frontend được xây dựng trên **Next.js 15 (App Router)**, **React 19**, **TypeScript 5** và **Tailwind CSS 4**, tích hợp trực tiếp với **OpenAid Backend API (`OpenAid_BE`)** thông qua `Axios` client + JWT Bearer Authentication.
+Ứng dụng Frontend được xây dựng trên **Next.js 16 (App Router)**, **React 19**, **TypeScript 5** và **Tailwind CSS 4**, tích hợp trực tiếp với **OpenAid Backend API (`OpenAid_BE`)** thông qua `Axios` client + JWT Bearer Authentication.
 
 > **Đề tài:** Đồ án Tốt nghiệp Capstone 1 (CMU-SE 450) – Viện Đào tạo Quốc tế, Đại học Duy Tân
 >
@@ -14,10 +14,11 @@ OpenAid là nền tảng quản trị và điều phối chuỗi cung ứng cứ
 
 | Thành phần | Công nghệ & Phiên bản | Ghi chú |
 | :--- | :--- | :--- |
-| **Framework** | Next.js 15 (App Router) | Turbopack dev, tách biệt route shell `src/app/` và UI `src/view/` |
+| **Framework** | Next.js 16 (App Router) | Tách biệt route shell `src/app/` và UI `src/view/` |
 | **Giao diện & Logic** | React 19, TypeScript 5 | Client Components tương tác cao, kiểm tra kiểu `strict` |
-| **Kết nối API & Bảo mật** | Axios (`axiosClient`), JWT Bearer | Tự động đính kèm Access Token, unwrap response envelope (`res.data.data`), tự xóa token khi gặp `401` |
-| **Styling & Hiệu ứng** | Tailwind CSS 4 | Bảng màu Forest Green (`#1F4D36`) & Amber (`#F28C1B`) |
+| **Kết nối API & Bảo mật** | Axios (`axiosClient`), JWT Bearer | Tự động đính kèm Access Token, unwrap response envelope (`res.data.data`), hỗ trợ `AbortSignal`, tự xóa token khi gặp `401` |
+| **Trợ lý AI Chatbot** | `useChatbot`, `aiService`, `/chatbot` | Kết nối Gemini API qua Backend, đồng bộ lịch sử chat theo tài khoản User (PostgreSQL) & hỗ trợ khách (sessionStorage) |
+| **Styling & Hiệu ứng** | Tailwind CSS 4, Lenis | Bảng màu Forest Green (`#1F4D36`) & Amber (`#F28C1B`), cuộn mượt |
 | **Hệ thống Icon** | Lucide React (`lucide-react`) | Bộ biểu tượng vector nhất quán |
 | **Đa ngôn ngữ (i18n)** | `LanguageProvider` (`vi` / `en`) | Hỗ trợ chuyển đổi Tiếng Việt & Tiếng Anh |
 | **Kiểm toán & Cân đối** | `verifyInventoryEquation` (`src/utils/`) | Xác minh phương trình bảo toàn kho vật tư (`NFR05`) trên giao diện |
@@ -42,33 +43,34 @@ TẦNG HỆ THỐNG (SystemRole)
 
 * **Quản Trị Viên (`ADMIN`)**: Duyệt hồ sơ thành lập tổ chức (`APPROVED` / `REJECTED` / `SUSPENDED`), quản lý khóa/mở khóa tài khoản user, kiểm duyệt và xuất báo cáo toàn bộ chiến dịch, giám sát audit logs.
 * **Ban Tổ Chức (`ORGANIZER`)**: Quản lý hồ sơ tổ chức & thành viên; tạo/phát động/đóng chiến dịch; tiếp nhận hiện vật (`RECEIVED` / `REJECTED`); theo dõi sổ cái kho bãi (`NFR05`); đóng gói lô hàng (`DRAFT` → `READY` → đối soát `reconcile`); lập & điều phối chuyến xe (`SCHEDULED` → `PREPARING` → `IN_TRANSIT` → `COMPLETED`); duyệt đơn TNV & thẩm định ảnh bằng chứng công khai.
-* **Người Dùng (`USER`)**: Khám phá chiến dịch, ứng tuyển TNV (tự động nhận diện trạng thái đơn đã nộp), cam kết quyên góp hiện vật kèm ảnh kiện hàng, nhận Tracking ID, hủy cam kết `PENDING`, xem lịch trình chuyến xe được phân công và Check-in thực địa.
-* **Tài khoản demo (seed)**: Có thể tự đăng nhập tại `/login` với các tài khoản mẫu (`admin@openaid.demo`, `organizer@openaid.demo`, `user@openaid.demo`, mật khẩu `123456` theo `OpenAid_BE/prisma/seed.mjs`) hoặc đăng ký tài khoản mới tại `/register`.
+* **Người Dùng (`USER`)**: Khám phá chiến dịch, ứng tuyển TNV, cam kết quyên góp hiện vật kèm ảnh kiện hàng, nhận Tracking ID, hủy cam kết `PENDING`, xem lịch trình chuyến xe được phân công, Check-in thực địa và **đồng bộ lịch sử trò chuyện với OpenAid AI trên nhiều thiết bị**.
+* **Khách (Guest)**: Xem chiến dịch công khai, tra cứu mã `Tracking ID` và trò chuyện với OpenAid AI (lưu tạm theo phiên trình duyệt).
+* **Tài khoản demo (seed)**: Có thể đăng nhập tại `/login` với các tài khoản mẫu (`admin@openaid.demo`, `organizer@openaid.demo`, `user@openaid.demo`, mật khẩu `123456` theo `OpenAid_BE/prisma/seed.mjs`) hoặc đăng ký tài khoản mới tại `/register`.
 
 ---
 
 ## Bản Đồ Điều Hướng (30 Routes)
 
-Tất cả các route trong `src/app/` là route shell re-export từ `src/view/`.
+Các route trong `src/app/` re-export giao diện từ `src/view/` (riêng `/chatbot` mount trực tiếp `ChatLayout`).
 
-### 1. Trang Công Khai & Xác Thực (12 routes)
-| Đường dẫn | View Tương Ứng | Chức năng chính |
+### 1. Trang Công Khai, AI Chatbot & Xác Thực (12 routes)
+| Đường dẫn | Nguồn Giao Diện | Chức năng chính |
 | :--- | :--- | :--- |
 | `/` | `src/view/page.tsx` | Trang chủ: Hero slideshow, tính năng, chiến dịch nổi bật, quy trình |
 | `/about` | `src/view/about/page.tsx` | Giới thiệu sứ mệnh nền tảng OpenAid |
 | `/how-it-works` | `src/view/how-it-works/page.tsx` | Quy trình vận hành & minh bạch chuỗi cung ứng cứu trợ |
-| `/events` | `src/view/events/page.tsx` | Khám phá, tìm kiếm và lọc chiến dịch cứu trợ (load areas từ API) |
+| `/events` | `src/view/events/page.tsx` | Khám phá, tìm kiếm và lọc chiến dịch cứu trợ (tải khu vực động từ API) |
 | `/events/[id]` | `src/view/events/[id]/page.tsx` | Chi tiết chiến dịch: Tiến độ hiện vật, chỉ tiêu TNV, chuyến xe, minh bạch |
 | `/track` | `src/view/track/page.tsx` | Cổng tra cứu Mã Vận Đơn tập trung |
 | `/track/[trackingId]` | `src/view/track/[trackingId]/page.tsx` | Hành trình chi tiết công khai: Quyên góp, lô hàng, chuyến xe, điểm phát, ảnh thực địa |
-| `/login` | `src/view/(auth)/login/page.tsx` | Đăng nhập JWT & đăng nhập demo 1-Click |
+| `/chatbot` | `src/app/chatbot/page.tsx` | **Trợ lý AI OpenAid**: hỏi đáp chiến dịch, vị trí TNV, tra cứu `trackingId`, hiển thị thẻ chiến dịch kèm ảnh thật, quản lý & đồng bộ lịch sử hội thoại theo tài khoản |
+| `/login` | `src/view/(auth)/login/page.tsx` | Đăng nhập JWT & đăng nhập demo |
 | `/register` | `src/view/(auth)/register/page.tsx` | Đăng ký tài khoản kèm OTP email & đăng ký tổ chức |
-| `/forgot-password` | `src/view/(auth)/forgot-password/page.tsx` | Khôi phục mật khẩu qua OTP email (3 bước: request → verify → reset) |
+| `/forgot-password` | `src/view/(auth)/forgot-password/page.tsx` | Khôi phục mật khẩu qua OTP email (3 bước) |
 | `/profile` | `src/view/profile/page.tsx` | Cập nhật hồ sơ cá nhân, tải ảnh đại diện & đăng ký tổ chức mới |
-| `/reset-data` | `src/view/reset-data/page.tsx` | Reset dữ liệu demo về trạng thái ban đầu |
 
 ### 2. Khu Vực Người Dùng Cá Nhân (4 routes)
-| Đường dẫn | View Tương Ứng | Chức năng chính |
+| Đường dẫn | Nguồn Giao Diện | Chức năng chính |
 | :--- | :--- | :--- |
 | `/donate/[eventId]` | `src/view/donate/[eventId]/page.tsx` | Cam kết quyên góp hiện vật, tải ảnh kiện hàng, nhận Tracking ID |
 | `/volunteer/apply/[eventId]` | `src/view/volunteer/apply/[eventId]/page.tsx` | Nộp đơn ứng tuyển TNV chi tiết |
@@ -76,21 +78,21 @@ Tất cả các route trong `src/app/` là route shell re-export từ `src/view/
 | `/my/donations` | `src/view/my/donations/page.tsx` | Theo dõi lịch sử quyên góp, sao chép Tracking ID, hủy đơn `PENDING` |
 
 ### 3. Khu Vực Ban Tổ Chức — Organizer (10 routes)
-| Đường dẫn | View Tương Ứng | Chức năng chính |
+| Đường dẫn | Nguồn Giao Diện | Chức năng chính |
 | :--- | :--- | :--- |
 | `/organizer/dashboard` | `src/view/organizer/dashboard/page.tsx` | Trung tâm điều hành, Action Center, tiến độ nhu yếu phẩm & xuất báo cáo |
 | `/organizer/organization` | `src/view/organizer/organization/page.tsx` | Quản lý hồ sơ tổ chức & danh sách thành viên |
-| `/organizer/events` | `src/view/organizer/events/page.tsx` | Tạo mới & quản lý danh sách chiến dịch (category mới: disaster_relief, food_water, medical_aid, education, community_support, emergency_shelter) |
-| `/organizer/events/[id]` | `src/view/organizer/events/[id]/page.tsx` | Quản lý chi tiết chiến dịch: duyệt TNV, xem quyên góp, chỉnh sửa thông tin, thêm nhu cầu/điểm phát |
+| `/organizer/events` | `src/view/organizer/events/page.tsx` | Tạo mới & quản lý danh sách chiến dịch theo danh mục (`category`) |
+| `/organizer/events/[id]` | `src/view/organizer/events/[id]/page.tsx` | Quản lý chi tiết chiến dịch: duyệt TNV, xem quyên góp, chỉnh sửa nhu cầu/điểm phát |
 | `/organizer/donations` | `src/view/organizer/donations/page.tsx` | Tiếp nhận hiện vật vào kho (`RECEIVED`) hoặc từ chối (`REJECTED`) |
-| `/organizer/inventory` | `src/view/organizer/inventory/page.tsx` | Sổ cái kho bãi & kiểm tra phương trình bảo toàn `NFR05` (Received = Available + Reserved + Distributed + Lost) |
+| `/organizer/inventory` | `src/view/organizer/inventory/page.tsx` | Sổ cái kho bãi & kiểm tra phương trình bảo toàn `NFR05` |
 | `/organizer/batches` | `src/view/organizer/batches/page.tsx` | Đóng gói lô hàng (`Batch`), chuyển `READY` và đối soát sau chuyến đi |
-| `/organizer/trips` | `src/view/organizer/trips/page.tsx` | Lập chuyến xe, phân công Trưởng đoàn & TNV, ghi nhận bàn giao **Atomic** (phân phối + ảnh minh chứng 1 transaction), tải ảnh |
+| `/organizer/trips` | `src/view/organizer/trips/page.tsx` | Lập chuyến xe, phân công Trưởng đoàn & TNV, bàn giao **Atomic** kèm ảnh minh chứng |
 | `/organizer/volunteers` | `src/view/organizer/volunteers/page.tsx` | Duyệt/từ chối đơn ứng tuyển TNV & theo dõi điểm danh |
 | `/organizer/transparency` | `src/view/organizer/transparency/page.tsx` | Kiểm duyệt ảnh bằng chứng công khai & xem nhật ký minh bạch sự kiện |
 
 ### 4. Khu Vực Quản Trị Hệ Thống — Admin (4 routes)
-| Đường dẫn | View Tương Ứng | Chức năng chính |
+| Đường dẫn | Nguồn Giao Diện | Chức năng chính |
 | :--- | :--- | :--- |
 | `/admin/dashboard` | `src/view/admin/dashboard/page.tsx` | Thống kê toàn sàn, duyệt nhanh tổ chức & Live Audit Trail |
 | `/admin/organizations` | `src/view/admin/organizations/page.tsx` | Thẩm định hồ sơ tổ chức (`PENDING` → `APPROVED` / `REJECTED` / `SUSPENDED`) |
@@ -103,7 +105,7 @@ Tất cả các route trong `src/app/` là route shell re-export từ `src/view/
 
 ### 1. Yêu Cầu Môi Trường
 * **Node.js**: `20.9.0` trở lên (khuyến nghị Node 22 LTS).
-* **Backend Server**: `OpenAid_BE` đang chạy tại `http://localhost:3001`.
+* **Backend Server**: `OpenAid_BE` đang chạy tại `http://localhost:3001` (đã cấu hình `GEMINI_API_KEY` trong `OpenAid_BE/.env` nếu sử dụng Chatbot AI).
 
 ### 2. Cấu Hình Biến Môi Trường (`.env.local`)
 Tạo file `.env.local` tại thư mục gốc `OpenAid_FE/`:
@@ -118,11 +120,11 @@ NEXT_PUBLIC_API_URL=http://localhost:3001/api
 # Cài đặt dependencies
 npm ci
 
-# Chạy chế độ phát triển (Turbopack)
+# Chạy chế độ phát triển
 npm run dev
 ```
 
-Mở trình duyệt tại **[http://localhost:3000](http://localhost:3000)**.
+Mở trình duyệt tại **[http://localhost:3000](http://localhost:3000)** (hoặc vào thẳng **[http://localhost:3000/chatbot](http://localhost:3000/chatbot)** để dùng Trợ lý AI).
 
 ### 4. Build & Kiểm Tra
 
@@ -148,8 +150,8 @@ npm run start
 OpenAid_FE/
 ├── public/                        # Static assets & SVG icons
 ├── src/
-│   ├── app/                       # Next.js App Router (30 route shells re-export từ src/view/)
-│   ├── view/                      # Giao diện, state & logic của từng trang
+│   ├── app/                       # Next.js 16 App Router (30 routes, gồm /chatbot)
+│   ├── view/                      # Giao diện, state & logic của các trang nghiệp vụ
 │   │   ├── (auth)/                # /login, /register, /forgot-password
 │   │   ├── about/                 # /about
 │   │   ├── admin/                 # /admin/*
@@ -164,20 +166,23 @@ OpenAid_FE/
 │   ├── components/
 │   │   ├── animation/             # SmoothScroll (Lenis)
 │   │   ├── auth/                  # RoleGuard
-│   │   ├── layout/                # AppShell
+│   │   ├── chatbot/               # ChatLayout, ChatSidebar, ChatHeader, ChatWelcome, ChatMessageList,
+│   │   │                          # ChatMessage, CampaignRecommendationCard, ChatComposer,
+│   │   │                          # ChatTypingIndicator, FloatingChatButton, SuggestedPromptCard, OpenAidAIIcon
+│   │   ├── layout/                # AppShell (gắn FloatingChatButton toàn trang)
 │   │   ├── sections/              # Header, Footer, Hero, FeaturedEvents, StatsBar...
 │   │   └── ui/                    # Badge, Button, ConfirmModal, ProgressBar, StatusBadge, ToastProvider
-│   ├── constants/                 # Hằng số & style badges
-│   ├── hooks/                     # useAuth, useTranslation
+│   ├── constants/                 # Hằng số giao diện, style badges & gợi ý prompt chatbot
+│   ├── hooks/                     # useAuth, useChatbot, useFloatingChatButton, useTranslation
 │   ├── i18n/                      # Từ điển đa ngôn ngữ (vi.ts, types.ts)
 │   ├── lib/
 │   │   ├── api/                   # axiosClient, tokenStorage
 │   │   └── constants/             # Hằng số khu vực, bộ lọc, support categories
 │   ├── providers/                 # LanguageProvider
-│   ├── services/                  # Tầng gọi REST API (admin, auth, batch, dashboard, donation,
+│   ├── services/                  # Tầng gọi REST API (admin, ai, auth, batch, dashboard, donation,
 │   │                              # event, inventory, organization, transparency, trip, upload, volunteer)
 │   ├── styles/                    # globals.css & CSS Modules
-│   ├── types/                     # TypeScript Models & Interfaces (70+ types đồng bộ với Prisma)
+│   ├── types/                     # TypeScript Models & Interfaces (index.ts, chatbot.ts)
 │   └── utils/                     # Formatters, calculatePercentage, verifyInventoryEquation
 ├── next.config.ts
 ├── tsconfig.json
@@ -187,26 +192,18 @@ OpenAid_FE/
 
 ---
 
-## Các Cập Nhật Gần Đây (v2.1)
+## Các Cập Nhật Gần Đây
 
+### v2.2 — Tích Hợp Trợ Lý AI OpenAid (`/chatbot`)
 | Phân loại | Thay đổi |
-|-----------|----------|
-| **Atomic Trip Distribution** | Endpoint mới `POST /trips/:id/distribute-with-evidence` kết hợp ghi nhận phân phối + upload ảnh minh chứng trong 1 transaction (rollback nếu fail) |
-| **Category System** | Hệ thống category mới: `disaster_relief`, `food_water`, `medical_aid`, `education`, `community_support`, `emergency_shelter` (slug format, đồng bộ FE/BE/i18n) |
-| **Areas Catalog** | Areas load động từ API `/events/catalogs/areas` thay vì constants cứng |
-| **Security** | Xóa hardcoded password `"123456"` trong `authService.login`, orgCode generation dùng timestamp-based để tránh collision |
-| **Trip Status Enum** | Sử dụng `TripStatus.PREPARING` thay vì string literal, an toàn type hơn |
-| **Distribution Record** | FE truyền `tripBatchId` trực tiếp thay vì lookup `batchId` (tránh race condition) |
-| **Missing Pages** | Thêm `/my/activities`, `/my/donations`, `/admin/users`, `/profile`, `/forgot-password` (3 bước OTP) |
-| **Enum Alignment** | `DistributionPointStatus` dùng enum type thay vì string literal |
+| --- | --- |
+| **Giao diện Chatbot hoàn chỉnh** | Trang `/chatbot` với sidebar quản lý hội thoại (tìm kiếm, phân nhóm thời gian, đổi tên, xóa), màn hình chào mừng kèm gợi ý câu hỏi nhanh, nút dừng phản hồi (`AbortSignal`), tạo lại câu trả lời, đánh giá like/dislike và nút `FloatingChatButton` kéo thả toàn trang. |
+| **Đồng bộ lịch sử theo tài khoản** | Hook `useChatbot` kết nối `useAuth` & `aiService`: tự động tải và đồng bộ lịch sử chat từ PostgreSQL khi đã đăng nhập, đồng thời vẫn cho phép khách chưa đăng nhập chat qua `/api/ai/chat` (lưu tạm `sessionStorage`). |
+| **Hiển thị khối chiến dịch & ảnh thật** | Mỗi chiến dịch trong phản hồi AI được tách thành khối riêng biệt, tiêu đề to đậm, đánh số thứ tự chuẩn (`1`, `2`, `3`...) và hiển thị thẻ chiến dịch ngang (`CampaignRecommendationCard`) kèm ảnh thật từ API, số slot TNV còn trống và nút **Đăng ký / Quyên góp / Xem chi tiết** trực tiếp. |
 
----
-
-## Tài khoản Demo (từ `OpenAid_BE/prisma/seed.mjs`)
-
-| Vai trò | Email | Mật khẩu |
-| :--- | :--- | :--- |
-| **Admin** | `admin@openaid.demo` | `123456` |
-| **Organizer** (Hội OpenAid Đà Nẵng) | `organizer@openaid.demo` | `123456` |
-| **User** (TNV / Nhà hảo tâm) | `user@openaid.demo` | `123456` |
-| **Volunteer B** | `volunteer.b@openaid.demo` | `123456` |
+### v2.1 — Atomic Distribution, Category & OTP
+| Phân loại | Thay đổi |
+| --- | --- |
+| **Atomic Trip Distribution** | Tích hợp `POST /trips/:id/distribute-with-evidence` ghi nhận phân phối + upload ảnh minh chứng trong 1 transaction. |
+| **Category & Areas Catalog** | Hệ thống 6 category chuẩn đồng bộ FE/BE/i18n và load danh sách khu vực động từ `/events/catalogs/areas`. |
+| **Auth & Pages** | Hoàn thiện `/forgot-password` (3 bước OTP), `/my/activities`, `/my/donations`, `/admin/users`, `/profile`. |

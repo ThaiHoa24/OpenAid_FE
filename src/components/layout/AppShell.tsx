@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { Header } from "@/components/sections/Header";
 import { Footer } from "@/components/sections/Footer";
+import { FloatingChatButton } from "@/components/chatbot/FloatingChatButton";
 import { useAuth } from "@/hooks/useAuth";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -29,10 +30,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { user, isOrganizer, isAdmin, activeOrganization, logout } = useAuth();
 
+  const isChatbotRoute =
+    pathname === "/chatbot" || pathname?.startsWith("/chatbot/");
   const isOrganizerRoute = pathname?.startsWith("/organizer");
   const isAdminRoute = pathname?.startsWith("/admin");
   const isAuthRoute = pathname === "/login" || pathname === "/register";
   const isHomePage = pathname === "/";
+
+  const showFloatingChatButton =
+    !isChatbotRoute && !isAuthRoute && !isOrganizerRoute && !isAdminRoute;
 
   useEffect(() => {
     if (!isAuthRoute) return;
@@ -63,6 +69,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     { href: "/admin/users", label: "Quản lý người dùng", icon: Users },
     { href: "/admin/events", label: "Kiểm toán chiến dịch", icon: ShieldCheck },
   ];
+
+  if (isChatbotRoute) {
+    return <>{children}</>;
+  }
 
   return (
     <div
@@ -278,6 +288,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <ArrowRight className="w-3.5 h-3.5 text-purple-200 transition-transform group-hover:translate-x-1" />
         </Link>
       )}
+
+      {/* Floating OpenAid AI Chatbot Button */}
+      {showFloatingChatButton && <FloatingChatButton />}
 
       {/* Main Footer (4.9) */}
       {!isAuthRoute && <Footer />}
