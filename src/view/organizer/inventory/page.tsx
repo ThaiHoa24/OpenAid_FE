@@ -159,7 +159,7 @@ export default function OrganizerInventoryPage() {
                     </td>
                     <td className="py-4 px-4 max-w-xs">
                       <Link href={`/events/${item.eventId}`} className="text-emerald-700 hover:underline line-clamp-1 font-semibold">
-                        {item.event?.title || "Campaign"}
+                        {item.event?.title || events.find((ev) => ev.id === item.eventId)?.title || "Chưa xác định"}
                       </Link>
                       <div className="text-[11px] text-slate-400">
                         {t("organizer.inventory.updatedLabel")} {formatDate(item.updatedAt)}

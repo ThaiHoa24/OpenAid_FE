@@ -1,4 +1,5 @@
 import axios, { AxiosError, InternalAxiosRequestConfig } from "axios";
+import { STORAGE_KEYS } from "@/constants";
 import { tokenStorage } from "./tokenStorage";
 
 export const API_BASE_URL =
@@ -54,15 +55,37 @@ apiClient.interceptors.response.use(
       errorMessage = error.message;
     }
 
-    // Auto-clear invalid token on 401 Unauthorized
+    // Auto-clear invalid token & stale session on 401 Unauthorized
     if (error.response?.status === 401) {
+      const hadToken = Boolean(tokenStorage.get());
       tokenStorage.clear();
       if (typeof window !== "undefined") {
-        window.dispatchEvent(new Event("openaid-auth-changed"));
+        const hadStoredUser = Boolean(
+          window.localStorage.getItem("currentUser") ||
+            window.localStorage.getItem(STORAGE_KEYS.SESSION)
+        );
+        try {
+          window.localStorage.removeItem(STORAGE_KEYS.SESSION);
+          window.localStorage.removeItem("currentUser");
+          window.localStorage.removeItem("currentMemberships");
+          window.sessionStorage.removeItem(STORAGE_KEYS.SESSION);
+          window.sessionStorage.removeItem("currentUser");
+          window.sessionStorage.removeItem("currentMemberships");
+        } catch {
+          // Ignore storage cleanup errors
+        }
+        if (hadToken || hadStoredUser) {
+          window.dispatchEvent(new Event("openaid-auth-changed"));
+        }
       }
     }
 
-    return Promise.reject(new Error(errorMessage));
+    const customError = new Error(errorMessage) as Error & { status?: number };
+    if (error.response?.status) {
+      customError.status = error.response.status;
+    }
+
+    return Promise.reject(customError);
   }
 );
 

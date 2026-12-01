@@ -208,6 +208,27 @@ export function useChatbot() {
     };
   }, []);
 
+  // Listen for auth changes (login/logout) to refresh conversations
+  useEffect(() => {
+    const handleAuthChange = () => {
+      // Use the latest isAuthenticated from useAuth context
+      // We need to trigger a re-fetch by updating a dummy state or calling listConversations
+      if (isAuthenticated) {
+        aiService
+          .listConversations()
+          .then((list) => {
+            setConversations(list.map(mapApiConversation));
+          })
+          .catch(() => {
+            setConversations([]);
+          });
+      }
+    };
+
+    window.addEventListener("openaid-auth-changed", handleAuthChange);
+    return () => window.removeEventListener("openaid-auth-changed", handleAuthChange);
+  }, [isAuthenticated]);
+
   const abortPendingRequest = useCallback(() => {
     if (abortControllerRef.current) {
       abortControllerRef.current.abort();

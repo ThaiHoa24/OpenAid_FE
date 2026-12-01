@@ -41,6 +41,17 @@ export const authService = {
   getSessionContext(): SessionContext | null {
     if (typeof window === "undefined") return null;
     try {
+      const token = tokenStorage.get();
+      if (!token) {
+        // Avoid stale/zombie user session when JWT token is missing or cleared after 401
+        if (window.localStorage.getItem("currentUser") || window.localStorage.getItem(STORAGE_KEYS.SESSION)) {
+          window.localStorage.removeItem(STORAGE_KEYS.SESSION);
+          window.localStorage.removeItem("currentUser");
+          window.localStorage.removeItem("currentMemberships");
+        }
+        return null;
+      }
+
       const rawUser = window.localStorage.getItem("currentUser");
       if (!rawUser) return null;
 

@@ -27,11 +27,13 @@ export default function ForgotPasswordPage() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [errorMessage, setErrorMessage] = useState("");
 
   const handleRequestOtp = async (e: React.FormEvent) => {
     e.preventDefault();
+    setErrorMessage("");
     if (!email.trim()) {
-      showToast(t("auth.fillRequired"), "error");
+      setErrorMessage(t("auth.fillRequired"));
       return;
     }
     setIsLoading(true);
@@ -39,12 +41,13 @@ export default function ForgotPasswordPage() {
       const res = await sendForgotPasswordOtp(email.trim());
       if (res.success) {
         showToast(res.message || "Mã xác thực đã được gửi tới email của bạn", "success");
+        setErrorMessage("");
         setStep("verify");
       } else {
-        showToast(res.error || "Không thể gửi mã xác thực", "error");
+        setErrorMessage(res.error || "Không thể gửi mã xác thực");
       }
     } catch (err: any) {
-      showToast(err.message || "Có lỗi xảy ra", "error");
+      setErrorMessage(err.message || "Có lỗi xảy ra");
     } finally {
       setIsLoading(false);
     }
@@ -52,16 +55,17 @@ export default function ForgotPasswordPage() {
 
   const handleVerifyOtp = async (e: React.FormEvent) => {
     e.preventDefault();
+    setErrorMessage("");
     if (!otp.trim() || otp.length !== 6) {
-      showToast("Vui lòng nhập mã 6 chữ số", "error");
+      setErrorMessage("Vui lòng nhập mã 6 chữ số");
       return;
     }
     if (!newPassword || newPassword.length < 6) {
-      showToast("Mật khẩu mới phải có ít nhất 6 ký tự", "error");
+      setErrorMessage("Mật khẩu mới phải có ít nhất 6 ký tự");
       return;
     }
     if (newPassword !== confirmPassword) {
-      showToast("Mật khẩu xác nhận không khớp", "error");
+      setErrorMessage("Mật khẩu xác nhận không khớp");
       return;
     }
 
@@ -76,10 +80,10 @@ export default function ForgotPasswordPage() {
         showToast(res.message || "Đặt lại mật khẩu thành công", "success");
         router.push("/login");
       } else {
-        showToast(res.error || "Mã OTP không đúng hoặc đã hết hạn", "error");
+        setErrorMessage(res.error || "Mã OTP không đúng hoặc đã hết hạn");
       }
     } catch (err: any) {
-      showToast(err.message || "Có lỗi xảy ra", "error");
+      setErrorMessage(err.message || "Có lỗi xảy ra");
     } finally {
       setIsLoading(false);
     }
@@ -87,16 +91,17 @@ export default function ForgotPasswordPage() {
 
   const handleResendOtp = async () => {
     if (!email.trim()) return;
+    setErrorMessage("");
     setIsLoading(true);
     try {
       const res = await sendForgotPasswordOtp(email.trim());
       if (res.success) {
         showToast(res.message || "Đã gửi lại mã xác thực", "success");
       } else {
-        showToast(res.error || "Không thể gửi lại mã", "error");
+        setErrorMessage(res.error || "Không thể gửi lại mã");
       }
     } catch (err: any) {
-      showToast(err.message || "Có lỗi xảy ra", "error");
+      setErrorMessage(err.message || "Có lỗi xảy ra");
     } finally {
       setIsLoading(false);
     }
@@ -173,6 +178,12 @@ export default function ForgotPasswordPage() {
                   />
                 </div>
               </div>
+
+              {errorMessage && (
+                <p className="text-xs font-semibold text-rose-500">
+                  {errorMessage}
+                </p>
+              )}
 
               <Button
                 type="submit"
@@ -255,6 +266,12 @@ export default function ForgotPasswordPage() {
                   />
                 </div>
               </div>
+
+              {errorMessage && (
+                <p className="text-xs font-semibold text-rose-500">
+                  {errorMessage}
+                </p>
+              )}
 
               <Button
                 type="submit"

@@ -14,10 +14,8 @@ import {
   ShieldCheck,
   Building2,
   FileCheck2,
-  ArrowRight,
   Globe,
   Search,
-  Home,
   LogOut,
 } from "lucide-react";
 import { Header } from "@/components/sections/Header";
@@ -28,7 +26,7 @@ import { useAuth } from "@/hooks/useAuth";
 export function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
-  const { user, isOrganizer, isAdmin, activeOrganization, logout } = useAuth();
+  const { activeOrganization, logout } = useAuth();
 
   const isChatbotRoute =
     pathname === "/chatbot" || pathname?.startsWith("/chatbot/");
@@ -37,8 +35,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const isAuthRoute = pathname === "/login" || pathname === "/register";
   const isHomePage = pathname === "/";
 
-  const showFloatingChatButton =
-    !isChatbotRoute && !isAuthRoute && !isOrganizerRoute && !isAdminRoute;
+  const showFloatingChatButton = !isChatbotRoute && !isAuthRoute;
 
   useEffect(() => {
     if (!isAuthRoute) return;
@@ -262,31 +259,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         >
           {children}
         </main>
-      )}
-
-      {/* Floating Role Workspace Return Button if user navigated to public tabs */}
-      {isOrganizer && !isOrganizerRoute && (
-        <Link
-          href="/organizer/dashboard"
-          className="fixed bottom-6 right-6 z-40 flex items-center gap-2.5 px-4 py-2.5 rounded-full bg-[#1F4D36] text-white shadow-2xl hover:bg-[#153826] hover:scale-105 transition-all text-xs font-bold border-2 border-emerald-400/60 group animate-bounce"
-          title="Quay lại Bàn Điều Phối Organizer"
-        >
-          <Building2 className="w-4 h-4 text-[#F28C1B]" />
-          <span>Về Bàn Điều Phối</span>
-          <ArrowRight className="w-3.5 h-3.5 text-emerald-300 transition-transform group-hover:translate-x-1" />
-        </Link>
-      )}
-
-      {isAdmin && !isAdminRoute && (
-        <Link
-          href="/admin/dashboard"
-          className="fixed bottom-6 right-6 z-40 flex items-center gap-2.5 px-4 py-2.5 rounded-full bg-purple-900 text-purple-100 shadow-2xl hover:bg-purple-950 hover:scale-105 transition-all text-xs font-bold border-2 border-purple-400/60 group animate-bounce"
-          title="Quay lại Bàn Quản Trị Hệ Thống"
-        >
-          <ShieldCheck className="w-4 h-4 text-purple-300" />
-          <span>Về Bàn Quản Trị</span>
-          <ArrowRight className="w-3.5 h-3.5 text-purple-200 transition-transform group-hover:translate-x-1" />
-        </Link>
       )}
 
       {/* Floating OpenAid AI Chatbot Button */}

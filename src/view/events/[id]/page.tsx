@@ -34,6 +34,7 @@ import {
   tripService,
   type EnrichedEvent,
 } from "@/services";
+import { DEFAULT_EVENT_IMAGE } from "@/services/eventService";
 import type { EnrichedTrip } from "@/services/tripService";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/components/ui/ToastProvider";
@@ -95,19 +96,12 @@ export default function EventDetailPage({
       eventService.getById(eventId),
       transparencyService.getLogs({ eventId }).catch(() => []),
       tripService.getByOrganization(undefined, eventId).catch(() => []),
-      user && !isOrganizer && !isAdmin
-        ? volunteerService.getByUser(user.id).catch(() => [])
-        : Promise.resolve([]),
     ])
-      .then(([evt, eventLogs, eventTrips, myApps]) => {
+      .then(([evt, eventLogs, eventTrips]) => {
         if (isMounted) {
           setEvent(evt);
           setLogs(eventLogs || []);
           setTrips(eventTrips || []);
-          const found = Array.isArray(myApps)
-            ? myApps.find((a) => a.eventId === eventId)
-            : null;
-          setMyApplication(found || null);
         }
       })
       .catch((err) => {
@@ -122,7 +116,48 @@ export default function EventDetailPage({
     return () => {
       isMounted = false;
     };
-  }, [eventId, user, isOrganizer, isAdmin]);
+  }, [eventId]);
+
+  useEffect(() => {
+    let isMounted = true;
+
+    if (!user?.id || isOrganizer || isAdmin) {
+      setMyApplication(null);
+      return;
+    }
+
+    volunteerService
+      .getByUser(user.id)
+      .then((myApps) => {
+        if (isMounted) {
+          const found = Array.isArray(myApps)
+            ? myApps.find((a) => a.eventId === eventId)
+            : null;
+          setMyApplication(found || null);
+        }
+      })
+      .catch(() => {
+        if (isMounted) {
+          setMyApplication(null);
+        }
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [eventId, user?.id, isOrganizer, isAdmin]);
+
+  // Close donation modal on Escape key
+  useEffect(() => {
+    if (!donationModalOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setDonationModalOpen(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [donationModalOpen]);
 
   // Handle Volunteer Apply
   const handleOpenVolunteerModal = (role: VolunteerRole) => {
@@ -287,8 +322,14 @@ export default function EventDetailPage({
         <div className="h-72 sm:h-80 w-full relative">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
-            src={event.imageUrl}
+            src={event.imageUrl || DEFAULT_EVENT_IMAGE}
             alt={event.title}
+            onError={(e) => {
+              const img = e.currentTarget;
+              if (img.src !== DEFAULT_EVENT_IMAGE) {
+                img.src = DEFAULT_EVENT_IMAGE;
+              }
+            }}
             className="w-full h-full object-cover opacity-35"
           />
           <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/60 to-transparent" />
@@ -1158,11 +1199,25 @@ export default function EventDetailPage({
 
       {/* DONATION PLEDGE MODAL */}
       {donationModalOpen && selectedNeed && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
-          <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl max-w-lg w-full p-6 sm:p-8 space-y-5 animate-in fade-in zoom-in-95 duration-150 max-h-[90vh] overflow-y-auto">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs"
+          onClick={() => setDonationModalOpen(false)}
+        >
+          <div
+            className="relative bg-white rounded-3xl border border-slate-200 shadow-2xl max-w-lg w-full p-6 sm:p-8 space-y-5 animate-in fade-in zoom-in-95 duration-150 max-h-[90vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
             {createdTrackingId ? (
               /* Success State with Tracking ID */
               <div className="text-center space-y-5 py-4">
+                <button
+                  type="button"
+                  onClick={() => setDonationModalOpen(false)}
+                  aria-label="Đóng thông báo"
+                  className="absolute top-4 right-4 text-slate-400 hover:text-slate-600 p-1.5 rounded-xl hover:bg-slate-100 transition cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
                 <div className="w-14 h-14 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto border border-emerald-200">
                   <CheckCircle2 className="w-8 h-8" />
                 </div>
@@ -1219,9 +1274,14 @@ export default function EventDetailPage({
                     <span className="text-xs font-bold uppercase tracking-wider text-teal-600">
                       {t("eventDetail.donateModalTitle")}
                     </span>
-                    <h3 className="text-lg font-bold text-slate-900 mt-1">
-                      {selectedNeed.itemType}
-                    </h3>
+                    <div className="flex flex-wrap items-center gap-2 mt-1">
+                      <h3 className="text-lg font-bold text-slate-900">
+                        {selectedNeed.itemType}
+                      </h3>
+                      <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-teal-50 text-teal-800 border border-teal-200">
+                        {t("common.unit")}: {selectedNeed.unit}
+                      </span>
+                    </div>
                   </div>
                   <button
                     type="button"

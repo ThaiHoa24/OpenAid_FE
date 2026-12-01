@@ -13,10 +13,11 @@ import {
   Sparkles,
   RotateCcw,
 } from "lucide-react";
-import { eventService, type EnrichedEvent } from "@/services/eventService";
+import { eventService, DEFAULT_EVENT_IMAGE, type EnrichedEvent } from "@/services/eventService";
 import { TIME_FILTERS, SUPPORT_TYPES } from "@/lib/constants";
 import { Button } from "@/components/ui/Button";
 import { ProgressBar } from "@/components/ui/ProgressBar";
+import { FilterSelect } from "@/components/ui/FilterSelect";
 
 function EventsContent() {
   const searchParams = useSearchParams();
@@ -119,67 +120,60 @@ function EventsContent() {
 
           {/* Search keyword */}
           <div className="space-y-2">
-            <label className="text-xs font-bold text-[#1C2B24]">Từ khóa</label>
+            <label className="text-xs font-bold text-[#1C2B24] block">Từ khóa</label>
             <div className="relative">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Tên chiến dịch, vật phẩm..."
-                className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-[#E5E7E0] bg-[#FAF9F6] focus:outline-none focus:border-[#1F4D36]"
+                className="w-full pl-9 pr-3 py-2.5 text-xs rounded-xl border border-[#E5E7E0] bg-[#FAF9F6] text-[#1C2B24] placeholder:text-slate-400 focus:outline-none focus:border-[#1F4D36] focus:bg-white focus:ring-2 focus:ring-[#1F4D36]/12 transition-all duration-150"
               />
             </div>
           </div>
 
           {/* Area */}
           <div className="space-y-2">
-            <label className="text-xs font-bold text-[#1C2B24]">Khu vực / Địa bàn</label>
-            <select
+            <label className="text-xs font-bold text-[#1C2B24] block">Khu vực / Địa bàn</label>
+            <FilterSelect
               value={area}
-              onChange={(e) => setArea(e.target.value)}
+              onChange={setArea}
               disabled={areasLoading}
-              className="w-full px-3 py-2 text-xs rounded-xl border border-[#E5E7E0] bg-[#FAF9F6] focus:outline-none focus:border-[#1F4D36] cursor-pointer disabled:opacity-50"
-            >
-              <option value="Tất cả khu vực">Tất cả khu vực</option>
-              {areas.map((a) => (
-                <option key={a} value={a}>
-                  {a}
-                </option>
-              ))}
-            </select>
+              ariaLabel="Khu vực / Địa bàn"
+              options={[
+                { value: "Tất cả khu vực", label: "Tất cả khu vực" },
+                ...areas.map((a) => ({ value: a, label: a })),
+              ]}
+            />
           </div>
 
           {/* Support Type */}
           <div className="space-y-2">
-            <label className="text-xs font-bold text-[#1C2B24]">Hình thức hỗ trợ</label>
-            <select
+            <label className="text-xs font-bold text-[#1C2B24] block">Hình thức hỗ trợ</label>
+            <FilterSelect
               value={supportType}
-              onChange={(e) => setSupportType(e.target.value)}
-              className="w-full px-3 py-2 text-xs rounded-xl border border-[#E5E7E0] bg-[#FAF9F6] focus:outline-none focus:border-[#1F4D36] cursor-pointer"
-            >
-              {SUPPORT_TYPES.map((st) => (
-                <option key={st.id} value={st.id}>
-                  {st.label}
-                </option>
-              ))}
-            </select>
+              onChange={setSupportType}
+              ariaLabel="Hình thức hỗ trợ"
+              options={SUPPORT_TYPES.map((st) => ({
+                value: st.id,
+                label: st.label,
+              }))}
+            />
           </div>
 
           {/* Time Filter */}
           <div className="space-y-2">
-            <label className="text-xs font-bold text-[#1C2B24]">Thời gian</label>
-            <select
+            <label className="text-xs font-bold text-[#1C2B24] block">Thời gian</label>
+            <FilterSelect
               value={timeFilter}
-              onChange={(e) => setTimeFilter(e.target.value)}
-              className="w-full px-3 py-2 text-xs rounded-xl border border-[#E5E7E0] bg-[#FAF9F6] focus:outline-none focus:border-[#1F4D36] cursor-pointer"
-            >
-              {TIME_FILTERS.map((tf) => (
-                <option key={tf.id} value={tf.id}>
-                  {tf.label}
-                </option>
-              ))}
-            </select>
+              onChange={setTimeFilter}
+              ariaLabel="Thời gian"
+              options={TIME_FILTERS.map((tf) => ({
+                value: tf.id,
+                label: tf.label,
+              }))}
+            />
           </div>
         </aside>
 
@@ -230,8 +224,14 @@ function EventsContent() {
                     {/* Full cover image */}
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
-                      src={evt.imageUrl}
+                      src={evt.imageUrl || DEFAULT_EVENT_IMAGE}
                       alt={evt.title}
+                      onError={(e) => {
+                        const img = e.currentTarget;
+                        if (img.src !== DEFAULT_EVENT_IMAGE) {
+                          img.src = DEFAULT_EVENT_IMAGE;
+                        }
+                      }}
                       className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 ease-out"
                     />
 
@@ -314,46 +314,55 @@ function EventsContent() {
             </div>
 
             <div className="space-y-4">
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-[#1C2B24]">Từ khóa</label>
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-[#1C2B24] block">Từ khóa</label>
                 <input
                   type="text"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="Bão lũ, mì tôm, áo ấm..."
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-[#E5E7E0]"
+                  className="w-full px-3 py-2.5 text-xs rounded-xl border border-[#E5E7E0] bg-[#FAF9F6] focus:outline-none focus:border-[#1F4D36] focus:bg-white focus:ring-2 focus:ring-[#1F4D36]/12"
                 />
               </div>
 
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-[#1C2B24]">Khu vực</label>
-                <select
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-[#1C2B24] block">Khu vực / Địa bàn</label>
+                <FilterSelect
                   value={area}
-                  onChange={(e) => setArea(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-[#E5E7E0]"
-                >
-                  <option value="Tất cả khu vực">Tất cả khu vực</option>
-                  {areas.map((a) => (
-                    <option key={a} value={a}>
-                      {a}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setArea}
+                  disabled={areasLoading}
+                  ariaLabel="Khu vực / Địa bàn"
+                  options={[
+                    { value: "Tất cả khu vực", label: "Tất cả khu vực" },
+                    ...areas.map((a) => ({ value: a, label: a })),
+                  ]}
+                />
               </div>
 
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-[#1C2B24]">Hình thức hỗ trợ</label>
-                <select
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-[#1C2B24] block">Hình thức hỗ trợ</label>
+                <FilterSelect
                   value={supportType}
-                  onChange={(e) => setSupportType(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-[#E5E7E0]"
-                >
-                  {SUPPORT_TYPES.map((st) => (
-                    <option key={st.id} value={st.id}>
-                      {st.label}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setSupportType}
+                  ariaLabel="Hình thức hỗ trợ"
+                  options={SUPPORT_TYPES.map((st) => ({
+                    value: st.id,
+                    label: st.label,
+                  }))}
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-[#1C2B24] block">Thời gian</label>
+                <FilterSelect
+                  value={timeFilter}
+                  onChange={setTimeFilter}
+                  ariaLabel="Thời gian"
+                  options={TIME_FILTERS.map((tf) => ({
+                    value: tf.id,
+                    label: tf.label,
+                  }))}
+                />
               </div>
             </div>
 

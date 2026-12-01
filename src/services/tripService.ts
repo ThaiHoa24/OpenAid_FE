@@ -242,7 +242,10 @@ export const tripService = {
         events.map((e) =>
           apiClient
             .get<any, any>(`/trips/event/${e.id}`)
-            .then((res) => (Array.isArray(res) ? res : res?.items || []))
+            .then((res) => {
+              const items = Array.isArray(res) ? res : res?.items || [];
+              return items.map((t: any) => (t.event ? t : { ...t, event: e }));
+            })
             .catch(() => [])
         )
       );

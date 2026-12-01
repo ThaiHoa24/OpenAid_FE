@@ -7,6 +7,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/components/ui/ToastProvider";
 import { useTranslation } from "@/hooks/useTranslation";
 import { eventService, type EnrichedEvent } from "@/services/eventService";
+import { uploadService } from "@/services/uploadService";
 import { volunteerService, type EnrichedVolunteerApplication } from "@/services/volunteerService";
 import { donationService, type EnrichedDonation } from "@/services/donationService";
 import { StatusBadge } from "@/components/ui/StatusBadge";
@@ -38,6 +39,7 @@ import {
   Plus,
   Trash2,
   Save,
+  UploadCloud,
 } from "lucide-react";
 import type { ItemType, Unit } from "@/types";
 
@@ -65,6 +67,7 @@ export default function OrganizerEventDetailPage({
   // Edit Event Modal State
   const [showEditEventModal, setShowEditEventModal] = useState(false);
   const [isUpdatingEvent, setIsUpdatingEvent] = useState(false);
+  const [isUploadingEditImage, setIsUploadingEditImage] = useState(false);
   const [editEventForm, setEditEventForm] = useState({
     title: "",
     description: "",
@@ -73,6 +76,7 @@ export default function OrganizerEventDetailPage({
     contactPhone: "",
     startDate: "",
     endDate: "",
+    imageUrl: "",
   });
 
   // Add Donation Need Modal State
@@ -109,6 +113,22 @@ export default function OrganizerEventDetailPage({
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  // Handle Edit Image Upload
+  const handleEditImageFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setIsUploadingEditImage(true);
+    try {
+      const res = await uploadService.uploadFile(file);
+      setEditEventForm((prev) => ({ ...prev, imageUrl: res.url }));
+      showToast("Tải ảnh bìa chiến dịch thành công!", "success");
+    } catch (err: any) {
+      showToast(err.message || "Không thể tải lên hình ảnh", "error");
+    } finally {
+      setIsUploadingEditImage(false);
+    }
+  };
 
   // Handle Edit Event
   const handleUpdateEvent = async (e: React.FormEvent) => {
@@ -374,6 +394,7 @@ export default function OrganizerEventDetailPage({
                   contactPhone: event.contactPhone,
                   startDate: event.startDate ? new Date(event.startDate).toISOString().split("T")[0] : "",
                   endDate: event.endDate ? new Date(event.endDate).toISOString().split("T")[0] : "",
+                  imageUrl: event.imageUrl || "",
                 });
                 setShowEditEventModal(true);
               }}
@@ -849,7 +870,7 @@ export default function OrganizerEventDetailPage({
       {/* MODAL: CHỈNH SỬA CHIẾN DỊCH */}
       {showEditEventModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4 overflow-y-auto">
-          <div className="bg-white rounded-3xl max-w-xl w-full p-6 sm:p-8 shadow-2xl border border-slate-200 space-y-6 animate-scaleUp">
+          <div className="bg-white rounded-3xl max-w-xl w-full max-h-[90vh] overflow-y-auto p-6 sm:p-8 shadow-2xl border border-slate-200 space-y-6 animate-scaleUp">
             <div className="flex items-center justify-between pb-4 border-b border-slate-100">
               <h3 className="text-lg font-extrabold text-slate-900 flex items-center gap-2">
                 <Edit className="w-5 h-5 text-emerald-600" />
@@ -901,6 +922,46 @@ export default function OrganizerEventDetailPage({
                   onChange={(e) => setEditEventForm({ ...editEventForm, location: e.target.value })}
                   className="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Ảnh bìa chiến dịch (Banner / Poster)
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={editEventForm.imageUrl}
+                    onChange={(e) => setEditEventForm({ ...editEventForm, imageUrl: e.target.value })}
+                    placeholder="https://... hoặc tải ảnh từ máy tính"
+                    className="flex-1 px-3.5 py-2 border border-slate-300 rounded-xl text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                  <label className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer border border-slate-200 shrink-0">
+                    {isUploadingEditImage ? (
+                      <Loader2 className="w-4 h-4 animate-spin text-emerald-600" />
+                    ) : (
+                      <UploadCloud className="w-4 h-4 text-emerald-600" />
+                    )}
+                    <span>{isUploadingEditImage ? "Đang tải..." : "Tải ảnh"}</span>
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      onChange={handleEditImageFileChange}
+                      className="hidden"
+                      disabled={isUploadingEditImage}
+                    />
+                  </label>
+                </div>
+                {editEventForm.imageUrl && (
+                  <div className="mt-2 relative w-full h-28 rounded-xl overflow-hidden border border-slate-200 bg-slate-50">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={editEventForm.imageUrl}
+                      alt="Event cover preview"
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                )}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

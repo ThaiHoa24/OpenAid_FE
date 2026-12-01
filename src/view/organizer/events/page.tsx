@@ -8,11 +8,16 @@ import { useTranslation } from "@/hooks/useTranslation";
 import { eventService, type EnrichedEvent, type CreateEventInput } from "@/services/eventService";
 import { uploadService } from "@/services/uploadService";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { AddressSelector } from "@/components/ui/AddressSelector";
+import { FilterSelect } from "@/components/ui/FilterSelect";
+import { DatePicker } from "@/components/ui/DatePicker";
 import { SUPPORT_CATEGORIES, type SupportCategoryId } from "@/lib/constants";
+import type { ItemType, Unit } from "@/types";
 import { 
   Calendar, Plus, Trash2, Globe, 
   Ban, CheckCircle, MapPin, Users, Package, 
-  X, Loader2, ArrowUpRight, UploadCloud, Truck 
+  X, Loader2, ArrowUpRight, UploadCloud, Truck,
+  Clock, Lock, Send, AlertTriangle
 } from "lucide-react";
 
 export default function OrganizerEventsPage() {
@@ -21,6 +26,8 @@ export default function OrganizerEventsPage() {
   const { t, formatDate } = useTranslation();
 
   const [events, setEvents] = useState<EnrichedEvent[]>([]);
+  const [catalogItemTypes, setCatalogItemTypes] = useState<ItemType[]>([]);
+  const [catalogUnits, setCatalogUnits] = useState<Unit[]>([]);
   const [filterStatus, setFilterStatus] = useState<string>("ALL");
   const [isLoading, setIsLoading] = useState(true);
 
@@ -75,6 +82,47 @@ export default function OrganizerEventsPage() {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    Promise.all([
+      eventService.getItemTypes().catch(() => []),
+      eventService.getUnits().catch(() => []),
+    ]).then(([items, unitList]) => {
+      setCatalogItemTypes(items);
+      setCatalogUnits(unitList);
+      if (unitList.length > 0) {
+        const findUnitId = (raw: string) => {
+          const lower = raw.trim().toLowerCase();
+          const matched = unitList.find((u) => {
+            const name = u.name.toLowerCase();
+            const code = u.code.toLowerCase();
+            if (u.id === raw || name === lower || code === lower) return true;
+            if (lower === "kg" && (name.includes("kilogram") || code === "kg")) return true;
+            if (lower === "thùng" && (name.includes("thùng") || code.includes("box"))) return true;
+            if (lower === "chai" && (name.includes("chai") || code.includes("bottle"))) return true;
+            return name.includes(lower) || lower.includes(name);
+          });
+          return matched?.id || unitList[0].id;
+        };
+        setNewForm((prev) => ({
+          ...prev,
+          donationNeeds: prev.donationNeeds.map((need) => ({
+            ...need,
+            unit: findUnitId(need.unit),
+          })),
+        }));
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!showCreateModal) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [showCreateModal]);
 
   // Handle status changes
   const handleStatusChange = async (eventId: string, newStatus: any) => {
@@ -132,7 +180,12 @@ export default function OrganizerEventsPage() {
         ...newForm,
         organizationId: activeOrganization.id,
       }, user);
-      showToast(t("common.success"), "success");
+      showToast(
+        newForm.publishImmediately
+          ? "Chiến dịch đã được gửi lên hệ thống và đang chờ Admin phê duyệt!"
+          : "Đã lưu bản nháp chiến dịch thành công!",
+        "success"
+      );
       setShowCreateModal(false);
       loadData();
     } catch (err: any) {
@@ -192,8 +245,10 @@ export default function OrganizerEventsPage() {
       <div className="flex items-center gap-2 border-b border-slate-200 pb-2 overflow-x-auto text-xs">
         {[
           { key: "ALL", label: `${t("organizer.events.tabs.all")} (${events.length})` },
+          { key: "PENDING_APPROVAL", label: `Đang chờ duyệt (${events.filter(e => e.status === "PENDING_APPROVAL").length})` },
           { key: "PUBLISHED", label: `${t("organizer.events.tabs.published")} (${events.filter(e => e.status === "PUBLISHED").length})` },
           { key: "DRAFT", label: `${t("organizer.events.tabs.draft")} (${events.filter(e => e.status === "DRAFT").length})` },
+          { key: "REJECTED", label: `Bị từ chối (${events.filter(e => e.status === "REJECTED").length})` },
           { key: "CLOSED", label: `${t("organizer.events.tabs.closed")} (${events.filter(e => e.status === "CLOSED").length})` },
           { key: "CANCELLED", label: `${t("organizer.events.tabs.cancelled")} (${events.filter(e => e.status === "CANCELLED").length})` },
         ].map((tab) => (
@@ -264,70 +319,63 @@ export default function OrganizerEventsPage() {
                     {t("organizer.events.donationsCount", { count: ev.donationsCount })}
                   </span>
                 </div>
+
+                {ev.status === "PENDING_APPROVAL" && (
+                  <div className="mt-2 inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-medium">
+                    <Clock className="w-3.5 h-3.5 shrink-0" />
+                    <span>Chiến dịch đang chờ Quản trị viên (Admin) xét duyệt trước khi công khai. Các thao tác điều phối tạm thời được khóa.</span>
+                  </div>
+                )}
+
+                {ev.status === "REJECTED" && (
+                  <div className="mt-2 flex items-start gap-2 px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs">
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
+                    <div>
+                      <span className="font-semibold">Chiến dịch bị từ chối: </span>
+                      <span>{ev.rejectionReason || "Không đạt yêu cầu kiểm duyệt."}</span>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Status Actions */}
               <div className="lg:border-l lg:pl-6 border-slate-100 flex flex-wrap lg:flex-col items-center lg:items-end justify-center gap-2 shrink-0">
-                <Link
-                  href={`/organizer/events/${ev.id}`}
-                  className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition-colors flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Users className="w-3.5 h-3.5" />
-                  <span>Quản lý & Duyệt đơn</span>
-                </Link>
-
-                <Link
-                  href={`/events/${ev.id}`}
-                  className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition-colors flex items-center gap-1 cursor-pointer"
-                >
-                  {t("common.viewPublic")}
-                  <ArrowUpRight className="w-3.5 h-3.5" />
-                </Link>
-
-                {ev.status === "DRAFT" && (
+                {ev.status === "PENDING_APPROVAL" ? (
                   <>
+                    <div className="px-3.5 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold flex items-center gap-1.5">
+                      <Clock className="w-3.5 h-3.5" />
+                      <span>Đang chờ Admin duyệt</span>
+                    </div>
                     <button
-                      onClick={() => handleStatusChange(ev.id, "PUBLISHED")}
-                      className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-sm transition-colors flex items-center gap-1 cursor-pointer"
+                      type="button"
+                      disabled
+                      title="Đang chờ Admin duyệt — tạm khóa"
+                      className="px-3.5 py-1.5 rounded-lg bg-slate-100 text-slate-400 border border-slate-200 text-xs font-semibold flex items-center gap-1.5 cursor-not-allowed opacity-70"
                     >
-                      <Globe className="w-3.5 h-3.5" />
-                      {t("organizer.events.publishNowBtn")}
+                      <Lock className="w-3.5 h-3.5" />
+                      <span>Quản lý & Duyệt đơn</span>
                     </button>
-                    {ev.canPhysicalDelete && (
-                      <button
-                        onClick={() => handleDeleteDraft(ev.id)}
-                        className="px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold transition-colors flex items-center gap-1 cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        {t("organizer.events.deleteDraftBtn")}
-                      </button>
-                    )}
-                  </>
-                )}
-
-                {ev.status === "PUBLISHED" && (
-                  <>
-                    <Link
-                      href={`/organizer/trips?eventId=${ev.id}&create=true`}
-                      className="px-3.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold shadow-sm transition-colors flex items-center gap-1.5 cursor-pointer"
+                    <button
+                      type="button"
+                      disabled
+                      title="Chiến dịch chưa được công khai"
+                      className="px-3 py-1.5 rounded-lg bg-slate-100 text-slate-400 border border-slate-200 text-xs font-semibold flex items-center gap-1 cursor-not-allowed opacity-70"
                     >
-                      <Truck className="w-3.5 h-3.5" />
+                      <Lock className="w-3.5 h-3.5" />
+                      <span>{t("common.viewPublic")}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled
+                      title="Đang chờ Admin duyệt — tạm khóa"
+                      className="px-3.5 py-1.5 rounded-lg bg-slate-100 text-slate-400 border border-slate-200 text-xs font-semibold flex items-center gap-1.5 cursor-not-allowed opacity-70"
+                    >
+                      <Lock className="w-3.5 h-3.5" />
                       <span>Phát động chuyến xe</span>
-                    </Link>
-                    <button
-                      onClick={() => {
-                        if (confirm(t("organizer.events.confirmCloseReception"))) {
-                          handleStatusChange(ev.id, "CLOSED");
-                        }
-                      }}
-                      className="px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-semibold transition-colors flex items-center gap-1 cursor-pointer"
-                    >
-                      <CheckCircle className="w-3.5 h-3.5" />
-                      {t("organizer.events.closeReceptionBtn")}
                     </button>
                     <button
                       onClick={() => {
-                        if (confirm(t("organizer.events.confirmCancelEvent"))) {
+                        if (confirm("Bạn có chắc muốn hủy yêu cầu duyệt và hủy chiến dịch này?")) {
                           handleStatusChange(ev.id, "CANCELLED");
                         }
                       }}
@@ -337,16 +385,101 @@ export default function OrganizerEventsPage() {
                       {t("organizer.events.cancelCampaignBtn")}
                     </button>
                   </>
-                )}
+                ) : (
+                  <>
+                    <Link
+                      href={`/organizer/events/${ev.id}`}
+                      className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition-colors flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Users className="w-3.5 h-3.5" />
+                      <span>Quản lý & Duyệt đơn</span>
+                    </Link>
 
-                {ev.status === "CLOSED" && user?.systemRole === "ADMIN" && (
-                  <button
-                    onClick={() => handleStatusChange(ev.id, "PUBLISHED")}
-                    className="px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-semibold transition-colors flex items-center gap-1 cursor-pointer"
-                  >
-                    <Globe className="w-3.5 h-3.5" />
-                    {t("organizer.events.reopenCampaignBtn")}
-                  </button>
+                    {ev.status === "PUBLISHED" || ev.status === "CLOSED" ? (
+                      <Link
+                        href={`/events/${ev.id}`}
+                        className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition-colors flex items-center gap-1 cursor-pointer"
+                      >
+                        {t("common.viewPublic")}
+                        <ArrowUpRight className="w-3.5 h-3.5" />
+                      </Link>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled
+                        title="Chiến dịch chưa được công khai"
+                        className="px-3 py-1.5 rounded-lg bg-slate-100 text-slate-400 border border-slate-200 text-xs font-semibold flex items-center gap-1 cursor-not-allowed opacity-70"
+                      >
+                        <Lock className="w-3.5 h-3.5" />
+                        <span>{t("common.viewPublic")}</span>
+                      </button>
+                    )}
+
+                    {(ev.status === "DRAFT" || ev.status === "REJECTED") && (
+                      <>
+                        <button
+                          onClick={() => handleStatusChange(ev.id, "PENDING_APPROVAL")}
+                          className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold shadow-sm transition-colors flex items-center gap-1 cursor-pointer"
+                        >
+                          <Send className="w-3.5 h-3.5" />
+                          <span>{ev.status === "REJECTED" ? "Gửi duyệt lại" : "Gửi Admin duyệt"}</span>
+                        </button>
+                        {ev.canPhysicalDelete && (
+                          <button
+                            onClick={() => handleDeleteDraft(ev.id)}
+                            className="px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold transition-colors flex items-center gap-1 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            {t("organizer.events.deleteDraftBtn")}
+                          </button>
+                        )}
+                      </>
+                    )}
+
+                    {ev.status === "PUBLISHED" && (
+                      <>
+                        <Link
+                          href={`/organizer/trips?eventId=${ev.id}&create=true`}
+                          className="px-3.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold shadow-sm transition-colors flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Truck className="w-3.5 h-3.5" />
+                          <span>Phát động chuyến xe</span>
+                        </Link>
+                        <button
+                          onClick={() => {
+                            if (confirm(t("organizer.events.confirmCloseReception"))) {
+                              handleStatusChange(ev.id, "CLOSED");
+                            }
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-semibold transition-colors flex items-center gap-1 cursor-pointer"
+                        >
+                          <CheckCircle className="w-3.5 h-3.5" />
+                          {t("organizer.events.closeReceptionBtn")}
+                        </button>
+                        <button
+                          onClick={() => {
+                            if (confirm(t("organizer.events.confirmCancelEvent"))) {
+                              handleStatusChange(ev.id, "CANCELLED");
+                            }
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold transition-colors flex items-center gap-1 cursor-pointer"
+                        >
+                          <Ban className="w-3.5 h-3.5" />
+                          {t("organizer.events.cancelCampaignBtn")}
+                        </button>
+                      </>
+                    )}
+
+                    {ev.status === "CLOSED" && user?.systemRole === "ADMIN" && (
+                      <button
+                        onClick={() => handleStatusChange(ev.id, "PUBLISHED")}
+                        className="px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-semibold transition-colors flex items-center gap-1 cursor-pointer"
+                      >
+                        <Globe className="w-3.5 h-3.5" />
+                        {t("organizer.events.reopenCampaignBtn")}
+                      </button>
+                    )}
+                  </>
                 )}
               </div>
             </div>
@@ -364,21 +497,29 @@ export default function OrganizerEventsPage() {
 
       {/* Create Event Modal */}
       {showCreateModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-3xl max-w-3xl w-full p-6 sm:p-8 space-y-6 shadow-2xl my-8 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+        <div
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-hidden"
+          onClick={() => setShowCreateModal(false)}
+        >
+          <div
+            className="bg-white rounded-3xl max-w-3xl w-full shadow-2xl max-h-[90vh] overflow-hidden flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="shrink-0 flex items-center justify-between border-b border-slate-100 px-6 sm:px-8 pt-6 pb-4">
               <div>
                 <h3 className="text-lg font-bold text-slate-900">{t("organizer.events.modalCreateTitle")}</h3>
                 <p className="text-xs text-slate-500 mt-0.5">{t("common.organization")}: {activeOrganization?.name}</p>
               </div>
               <button
+                type="button"
                 onClick={() => setShowCreateModal(false)}
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
+                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
+            <div className="flex-1 overflow-y-auto modal-scrollbar px-6 sm:px-8 py-5">
             <form onSubmit={handleCreateSubmit} className="space-y-5 text-xs">
               {/* Basic Info */}
               <div className="space-y-3">
@@ -406,44 +547,31 @@ export default function OrganizerEventsPage() {
                   />
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">{t("organizer.events.campaignCategoryLabel")}</label>
-                    <select
-                      value={newForm.category}
-                      onChange={(e) => setNewForm({ ...newForm, category: e.target.value as any })}
-                      className="w-full px-3 py-2 border border-slate-300 rounded-xl text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 text-xs"
-                    >
-                      {SUPPORT_CATEGORIES.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {t(`categories.${c.id}`) !== `categories.${c.id}` ? t(`categories.${c.id}`) : c.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">{t("organizer.events.campaignAreaLabel")}</label>
-                    <input
-                      type="text"
-                      required
-                      value={newForm.area}
-                      onChange={(e) => setNewForm({ ...newForm, area: e.target.value })}
-                      placeholder="Hòa Vang, Sơn Trà, v.v."
-                      className="w-full px-3 py-2 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500 text-xs"
-                    />
-                  </div>
-                </div>
-
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">{t("organizer.events.campaignLocationLabel")}</label>
-                  <input
-                    type="text"
-                    required
-                    value={newForm.location}
-                    onChange={(e) => setNewForm({ ...newForm, location: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500 text-xs"
+                  <label className="block font-semibold text-slate-700 mb-1">{t("organizer.events.campaignCategoryLabel")}</label>
+                  <FilterSelect
+                    value={newForm.category}
+                    onChange={(val) => setNewForm({ ...newForm, category: val as SupportCategoryId })}
+                    size="sm"
+                    ariaLabel={t("organizer.events.campaignCategoryLabel")}
+                    options={SUPPORT_CATEGORIES.map((c) => ({
+                      value: c.id,
+                      label:
+                        t(`categories.${c.id}`) !== `categories.${c.id}`
+                          ? t(`categories.${c.id}`)
+                          : c.label,
+                    }))}
                   />
                 </div>
+
+                {/* Chọn địa điểm phân cấp hành chính + Bản đồ Leaflet (A + B) */}
+                <AddressSelector
+                  location={newForm.location}
+                  area={newForm.area}
+                  onChange={({ location, area }) =>
+                    setNewForm((prev) => ({ ...prev, location, area }))
+                  }
+                />
 
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Ảnh bìa chiến dịch (Banner / Poster)</label>
@@ -477,22 +605,25 @@ export default function OrganizerEventsPage() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label className="block font-semibold text-slate-700 mb-1">{t("organizer.events.startDateLabel")}</label>
-                    <input
-                      type="date"
-                      required
+                    <DatePicker
                       value={newForm.startDate}
-                      onChange={(e) => setNewForm({ ...newForm, startDate: e.target.value })}
-                      className="w-full px-3 py-2 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500 text-xs"
+                      onChange={(val) =>
+                        setNewForm((prev) => ({
+                          ...prev,
+                          startDate: val,
+                          endDate: prev.endDate && prev.endDate < val ? val : prev.endDate,
+                        }))
+                      }
+                      ariaLabel={t("organizer.events.startDateLabel")}
                     />
                   </div>
                   <div>
                     <label className="block font-semibold text-slate-700 mb-1">{t("organizer.events.endDateLabel")}</label>
-                    <input
-                      type="date"
-                      required
+                    <DatePicker
                       value={newForm.endDate}
-                      onChange={(e) => setNewForm({ ...newForm, endDate: e.target.value })}
-                      className="w-full px-3 py-2 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500 text-xs"
+                      minDate={newForm.startDate}
+                      onChange={(val) => setNewForm({ ...newForm, endDate: val })}
+                      ariaLabel={t("organizer.events.endDateLabel")}
                     />
                   </div>
                 </div>
@@ -509,7 +640,14 @@ export default function OrganizerEventsPage() {
                     type="button"
                     onClick={() => setNewForm({
                       ...newForm,
-                      donationNeeds: [...newForm.donationNeeds, { itemType: "Áo phao", unit: "chiếc", targetQuantity: 100 }]
+                      donationNeeds: [
+                        ...newForm.donationNeeds,
+                        {
+                          itemType: "",
+                          unit: catalogUnits[0]?.id || "Kilogram",
+                          targetQuantity: 0,
+                        },
+                      ],
                     })}
                     className="text-emerald-600 font-semibold text-xs hover:underline cursor-pointer"
                   >
@@ -517,7 +655,7 @@ export default function OrganizerEventsPage() {
                   </button>
                 </div>
 
-                <div className="space-y-2">
+                <div className="space-y-2.5">
                   {newForm.donationNeeds.map((need, idx) => (
                     <div key={idx} className="flex items-center gap-2">
                       <input
@@ -528,32 +666,54 @@ export default function OrganizerEventsPage() {
                           updated[idx].itemType = e.target.value;
                           setNewForm({ ...newForm, donationNeeds: updated });
                         }}
-                        placeholder={t("common.items")}
-                        className="flex-1 px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs text-slate-900"
-                      />
-                      <input
-                        type="number"
-                        min="1"
-                        value={need.targetQuantity}
-                        onChange={(e) => {
-                          const updated = [...newForm.donationNeeds];
-                          updated[idx].targetQuantity = Number(e.target.value);
-                          setNewForm({ ...newForm, donationNeeds: updated });
-                        }}
-                        placeholder={t("common.quantity")}
-                        className="w-24 px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs text-slate-900"
+                        placeholder="Nhập tên mặt hàng (VD: Gạo, Áo phao, Thuốc men...)"
+                        className="flex-1 px-3 py-2 border border-[#E5E7E0] rounded-xl text-xs text-[#1C2B24] bg-white placeholder:text-slate-400 hover:border-[#C7D2CB] focus:outline-none focus:border-[#1F4D36] focus:ring-2 focus:ring-[#1F4D36]/12 transition-all"
                       />
                       <input
                         type="text"
-                        value={need.unit}
+                        inputMode="numeric"
+                        value={need.targetQuantity > 0 ? String(need.targetQuantity) : ""}
                         onChange={(e) => {
+                          const digits = e.target.value.replace(/\D/g, "");
                           const updated = [...newForm.donationNeeds];
-                          updated[idx].unit = e.target.value;
+                          updated[idx].targetQuantity = digits === "" ? 0 : Number(digits);
                           setNewForm({ ...newForm, donationNeeds: updated });
                         }}
-                        placeholder={t("common.unit")}
-                        className="w-20 px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs text-slate-900"
+                        placeholder={t("common.quantity")}
+                        className="w-24 px-3 py-2 border border-[#E5E7E0] rounded-xl text-xs text-[#1C2B24] bg-white placeholder:text-slate-400 hover:border-[#C7D2CB] focus:outline-none focus:border-[#1F4D36] focus:ring-2 focus:ring-[#1F4D36]/12 transition-all"
                       />
+                      <div className="w-32 shrink-0">
+                        {catalogUnits.length > 0 ? (
+                          <FilterSelect
+                            value={need.unit}
+                            onChange={(val) => {
+                              const updated = [...newForm.donationNeeds];
+                              updated[idx].unit = val;
+                              setNewForm({ ...newForm, donationNeeds: updated });
+                            }}
+                            size="sm"
+                            menuPlacement="top"
+                            placeholder={t("common.unit")}
+                            ariaLabel={t("common.unit")}
+                            options={catalogUnits.map((u) => ({
+                              value: u.id,
+                              label: u.name,
+                            }))}
+                          />
+                        ) : (
+                          <input
+                            type="text"
+                            value={need.unit}
+                            onChange={(e) => {
+                              const updated = [...newForm.donationNeeds];
+                              updated[idx].unit = e.target.value;
+                              setNewForm({ ...newForm, donationNeeds: updated });
+                            }}
+                            placeholder={t("common.unit")}
+                            className="w-full px-3 py-2 border border-[#E5E7E0] rounded-xl text-xs text-[#1C2B24] bg-white focus:outline-none focus:border-[#1F4D36]"
+                          />
+                        )}
+                      </div>
                       {newForm.donationNeeds.length > 1 && (
                         <button
                           type="button"
@@ -563,7 +723,8 @@ export default function OrganizerEventsPage() {
                               donationNeeds: newForm.donationNeeds.filter((_, i) => i !== idx)
                             });
                           }}
-                          className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                          title="Xóa mặt hàng"
                         >
                           <X className="w-4 h-4" />
                         </button>
@@ -584,7 +745,7 @@ export default function OrganizerEventsPage() {
                     type="button"
                     onClick={() => setNewForm({
                       ...newForm,
-                      volunteerRoles: [...newForm.volunteerRoles, { name: "Hậu cần y tế", description: "Hỗ trợ sơ cứu cơ bản", requiredQuantity: 4 }]
+                      volunteerRoles: [...newForm.volunteerRoles, { name: "", description: "", requiredQuantity: 0 }]
                     })}
                     className="text-teal-600 font-semibold text-xs hover:underline cursor-pointer"
                   >
@@ -592,7 +753,7 @@ export default function OrganizerEventsPage() {
                   </button>
                 </div>
 
-                <div className="space-y-2">
+                <div className="space-y-2.5">
                   {newForm.volunteerRoles.map((role, idx) => (
                     <div key={idx} className="flex items-center gap-2">
                       <input
@@ -603,20 +764,21 @@ export default function OrganizerEventsPage() {
                           updated[idx].name = e.target.value;
                           setNewForm({ ...newForm, volunteerRoles: updated });
                         }}
-                        placeholder={t("common.role")}
-                        className="flex-1 px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs text-slate-900"
+                        placeholder="Nhập vai trò tình nguyện viên..."
+                        className="flex-1 px-3 py-2 border border-[#E5E7E0] rounded-xl text-xs text-[#1C2B24] bg-white placeholder:text-slate-400 hover:border-[#C7D2CB] focus:outline-none focus:border-[#1F4D36] focus:ring-2 focus:ring-[#1F4D36]/12 transition-all"
                       />
                       <input
-                        type="number"
-                        min="1"
-                        value={role.requiredQuantity}
+                        type="text"
+                        inputMode="numeric"
+                        value={role.requiredQuantity > 0 ? String(role.requiredQuantity) : ""}
                         onChange={(e) => {
+                          const digits = e.target.value.replace(/\D/g, "");
                           const updated = [...newForm.volunteerRoles];
-                          updated[idx].requiredQuantity = Number(e.target.value);
+                          updated[idx].requiredQuantity = digits === "" ? 0 : Number(digits);
                           setNewForm({ ...newForm, volunteerRoles: updated });
                         }}
                         placeholder={t("common.quantity")}
-                        className="w-24 px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs text-slate-900"
+                        className="w-24 px-3 py-2 border border-[#E5E7E0] rounded-xl text-xs text-[#1C2B24] bg-white placeholder:text-slate-400 hover:border-[#C7D2CB] focus:outline-none focus:border-[#1F4D36] focus:ring-2 focus:ring-[#1F4D36]/12 transition-all"
                       />
                       {newForm.volunteerRoles.length > 1 && (
                         <button
@@ -627,7 +789,8 @@ export default function OrganizerEventsPage() {
                               volunteerRoles: newForm.volunteerRoles.filter((_, i) => i !== idx)
                             });
                           }}
-                          className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                          title="Xóa vai trò"
                         >
                           <X className="w-4 h-4" />
                         </button>
@@ -668,6 +831,7 @@ export default function OrganizerEventsPage() {
                 </button>
               </div>
             </form>
+            </div>
           </div>
         </div>
       )}

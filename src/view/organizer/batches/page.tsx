@@ -1,14 +1,14 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useMemo } from "react";
 import Link from "next/link";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/components/ui/ToastProvider";
 import { useTranslation } from "@/hooks/useTranslation";
 import { batchService, type EnrichedBatch } from "@/services/batchService";
 import { eventService, type EnrichedEvent } from "@/services/eventService";
+import type { EnrichedDonation } from "@/services/donationService";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import type { Donation } from "@/types";
 import { 
   Layers, Plus, CheckCircle2, Truck, 
   Package, X, Loader2, ArrowRight, Filter, AlertCircle 
@@ -27,12 +27,55 @@ export default function OrganizerBatchesPage() {
   // Create Batch Modal
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [createEventId, setCreateEventId] = useState<string>("");
-  const [itemType, setItemType] = useState<string>("Gạo cứu trợ");
-  const [unit, setUnit] = useState<string>("Kilogram");
+  const [allEligibleDonations, setAllEligibleDonations] = useState<EnrichedDonation[]>([]);
+  const [selectedGroupKey, setSelectedGroupKey] = useState<string>("");
+  const [itemType, setItemType] = useState<string>("");
+  const [unit, setUnit] = useState<string>("");
   const [batchName, setBatchName] = useState<string>("");
-  const [eligibleDonations, setEligibleDonations] = useState<Donation[]>([]);
   const [selectedDonationIds, setSelectedDonationIds] = useState<string[]>([]);
+  const [loadingEligible, setLoadingEligible] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const stockGroups = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        key: string;
+        itemType: string;
+        unit: string;
+        donations: EnrichedDonation[];
+        totalQuantity: number;
+      }
+    >();
+
+    for (const d of allEligibleDonations) {
+      const key = `${d.itemTypeId || d.itemType.trim().toLowerCase()}::${
+        d.unitId || d.unit.trim().toLowerCase()
+      }`;
+      const existing = map.get(key);
+      if (existing) {
+        existing.donations.push(d);
+        existing.totalQuantity += d.quantity;
+      } else {
+        map.set(key, {
+          key,
+          itemType: d.itemType,
+          unit: d.unit,
+          donations: [d],
+          totalQuantity: d.quantity,
+        });
+      }
+    }
+
+    return Array.from(map.values());
+  }, [allEligibleDonations]);
+
+  const activeGroup = useMemo(
+    () => stockGroups.find((g) => g.key === selectedGroupKey) || null,
+    [stockGroups, selectedGroupKey]
+  );
+
+  const eligibleDonations = activeGroup?.donations || [];
 
   // Reconcile Modal
   const [reconcilingBatch, setReconcilingBatch] = useState<EnrichedBatch | null>(null);
@@ -41,32 +84,101 @@ export default function OrganizerBatchesPage() {
   const [recLost, setRecLost] = useState<number>(0);
   const [recNote, setRecNote] = useState<string>("");
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (overrideEventId?: string) => {
     if (!activeOrganization) {
       setIsLoading(false);
       return;
     }
+    const targetFilterEventId = overrideEventId ?? selectedEventId;
     setIsLoading(true);
     try {
       const [bList, evs] = await Promise.all([
-        batchService.getByOrganization(activeOrganization.id, selectedEventId),
+        batchService.getByOrganization(activeOrganization.id, targetFilterEventId),
         eventService.getAll({ organizationId: activeOrganization.id, includeDrafts: true }),
       ]);
       setBatches(bList);
       setEvents(evs);
-      if (evs.length > 0 && !createEventId) {
-        setCreateEventId(evs[0].id);
+      if (evs.length > 0) {
+        setCreateEventId((prev) => prev || evs[0].id);
       }
     } catch (err) {
       console.error(err);
     } finally {
       setIsLoading(false);
     }
-  }, [activeOrganization, createEventId, selectedEventId]);
+  }, [activeOrganization, selectedEventId]);
 
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  const buildDefaultBatchName = (item: string) =>
+    `${item
+      .trim()
+      .toUpperCase()
+      .replace(/\s+/g, "_")}_LÔ_${new Date()
+      .toLocaleDateString("vi-VN")
+      .replace(/\//g, "")}`;
+
+  const loadEligibleForEvent = async (evId: string) => {
+    setLoadingEligible(true);
+    try {
+      const allEligible = (await batchService.getEligibleDonations(
+        evId
+      )) as EnrichedDonation[];
+      setAllEligibleDonations(allEligible);
+
+      if (allEligible.length > 0) {
+        const first = allEligible[0];
+        const firstKey = `${
+          first.itemTypeId || first.itemType.trim().toLowerCase()
+        }::${first.unitId || first.unit.trim().toLowerCase()}`;
+        const matchingIds = allEligible
+          .filter(
+            (d) =>
+              `${d.itemTypeId || d.itemType.trim().toLowerCase()}::${
+                d.unitId || d.unit.trim().toLowerCase()
+              }` === firstKey
+          )
+          .map((d) => d.id);
+
+        setSelectedGroupKey(firstKey);
+        setItemType(first.itemType);
+        setUnit(first.unit);
+        setSelectedDonationIds(matchingIds);
+        setBatchName(buildDefaultBatchName(first.itemType));
+      } else {
+        setSelectedGroupKey("");
+        setItemType("");
+        setUnit("");
+        setSelectedDonationIds([]);
+        setBatchName("");
+      }
+    } catch (err) {
+      console.error(err);
+      setAllEligibleDonations([]);
+      setSelectedGroupKey("");
+      setSelectedDonationIds([]);
+    } finally {
+      setLoadingEligible(false);
+    }
+  };
+
+  const handleSelectStockGroup = (groupKey: string) => {
+    setSelectedGroupKey(groupKey);
+    const grp = stockGroups.find((g) => g.key === groupKey);
+    if (grp) {
+      setItemType(grp.itemType);
+      setUnit(grp.unit);
+      setSelectedDonationIds(grp.donations.map((d) => d.id));
+      setBatchName(buildDefaultBatchName(grp.itemType));
+    } else {
+      setItemType("");
+      setUnit("");
+      setSelectedDonationIds([]);
+      setBatchName("");
+    }
+  };
 
   // Load eligible donations when creating
   const handleOpenCreateModal = async () => {
@@ -77,31 +189,7 @@ export default function OrganizerBatchesPage() {
     const targetEvId = createEventId || events[0].id;
     setCreateEventId(targetEvId);
     setShowCreateModal(true);
-    try {
-      const allEligible = await batchService.getEligibleDonations(targetEvId);
-      if (allEligible.length > 0) {
-        const firstItem = allEligible[0].itemType;
-        const firstUnit = allEligible[0].unit;
-        setItemType(firstItem);
-        setUnit(firstUnit);
-        await fetchEligible(targetEvId, firstItem, firstUnit);
-        return;
-      }
-    } catch {
-      // Fallback to current filter
-    }
-    await fetchEligible(targetEvId, itemType, unit);
-  };
-
-  const fetchEligible = async (evId: string, item: string, u: string) => {
-    try {
-      const donations = await batchService.getEligibleDonations(evId, item, u);
-      setEligibleDonations(donations);
-      setSelectedDonationIds(donations.map((d) => d.id));
-      setBatchName(`${item.toUpperCase().replace(/\s+/g, "_")}_LÔ_${new Date().toLocaleDateString("vi-VN").replace(/\//g, "")}`);
-    } catch (err) {
-      console.error(err);
-    }
+    await loadEligibleForEvent(targetEvId);
   };
 
   const toggleSelectDonation = (id: string) => {
@@ -126,7 +214,7 @@ export default function OrganizerBatchesPage() {
 
     setIsSubmitting(true);
     try {
-      await batchService.create({
+      const created = await batchService.create({
         name: batchName.trim() || `Lô hàng ${itemType}`,
         eventId: createEventId,
         itemType,
@@ -135,9 +223,28 @@ export default function OrganizerBatchesPage() {
         initialStatus: "READY",
       }, user);
 
+      const matchedEvent = events.find((ev) => ev.id === createEventId);
+      const enrichedCreated: EnrichedBatch = {
+        ...created,
+        event: created.event || matchedEvent,
+      };
+
+      // Hiển thị ngay lô hàng mới tạo trên giao diện, không cần F5
+      setBatches((prev) => [
+        enrichedCreated,
+        ...prev.filter((b) => b.id !== enrichedCreated.id),
+      ]);
+
       showToast(t("common.success"), "success");
       setShowCreateModal(false);
-      loadData();
+
+      // Nếu đang lọc ở một chiến dịch khác, chuyển sang chiến dịch vừa tạo lô
+      if (selectedEventId !== "ALL" && selectedEventId !== createEventId) {
+        setSelectedEventId(createEventId);
+        await loadData(createEventId);
+      } else {
+        await loadData();
+      }
     } catch (err: any) {
       showToast(err.message || t("common.error"), "error");
     } finally {
@@ -212,6 +319,14 @@ export default function OrganizerBatchesPage() {
     );
   }
 
+  const eventTitleMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const ev of events) {
+      map.set(ev.id, ev.title);
+    }
+    return map;
+  }, [events]);
+
   const filteredBatches = batches.filter((b) => {
     if (selectedEventId !== "ALL" && b.eventId !== selectedEventId) return false;
     return true;
@@ -284,7 +399,7 @@ export default function OrganizerBatchesPage() {
                   <div className="text-xs text-slate-500 mt-0.5">
                     {t("organizer.donations.campaignLabel")}{" "}
                     <Link href={`/events/${b.eventId}`} className="font-semibold text-emerald-600 hover:underline">
-                      {b.event?.title || "Campaign"}
+                      {b.event?.title || eventTitleMap.get(b.eventId) || "Chưa xác định"}
                     </Link>
                   </div>
                 </div>
@@ -368,14 +483,21 @@ export default function OrganizerBatchesPage() {
 
       {/* Create Batch Modal */}
       {showCreateModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-3xl max-w-2xl w-full p-6 sm:p-8 space-y-6 shadow-2xl my-8">
+        <div
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
+          onClick={() => setShowCreateModal(false)}
+        >
+          <div
+            className="bg-white rounded-3xl max-w-2xl w-full p-6 sm:p-8 space-y-6 shadow-2xl my-8"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-center justify-between border-b border-slate-100 pb-4">
               <div>
                 <h3 className="text-base font-bold text-slate-900">{t("organizer.batches.modalCreateTitle")}</h3>
                 <p className="text-xs text-slate-500 mt-0.5">{t("organizer.batches.modalCreateSubtitle")}</p>
               </div>
               <button
+                type="button"
                 onClick={() => setShowCreateModal(false)}
                 className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
               >
@@ -391,9 +513,9 @@ export default function OrganizerBatchesPage() {
                     value={createEventId}
                     onChange={(e) => {
                       setCreateEventId(e.target.value);
-                      fetchEligible(e.target.value, itemType, unit);
+                      loadEligibleForEvent(e.target.value);
                     }}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl text-slate-900 bg-white text-xs"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl text-slate-900 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-purple-500"
                   >
                     {events.map((ev) => (
                       <option key={ev.id} value={ev.id}>{ev.title}</option>
@@ -402,29 +524,27 @@ export default function OrganizerBatchesPage() {
                 </div>
 
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">{t("organizer.batches.itemAndUnit")}</label>
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      value={itemType}
-                      onChange={(e) => {
-                        setItemType(e.target.value);
-                        fetchEligible(createEventId, e.target.value, unit);
-                      }}
-                      placeholder="Gạo tẻ, Nước khoáng..."
-                      className="flex-1 px-3 py-2 border border-slate-300 rounded-xl text-slate-900 text-xs"
-                    />
-                    <input
-                      type="text"
-                      value={unit}
-                      onChange={(e) => {
-                        setUnit(e.target.value);
-                        fetchEligible(createEventId, itemType, e.target.value);
-                      }}
-                      placeholder="kg"
-                      className="w-20 px-3 py-2 border border-slate-300 rounded-xl text-slate-900 text-xs"
-                    />
-                  </div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    {t("organizer.batches.itemAndUnit")} (có sẵn trong kho)
+                  </label>
+                  <select
+                    value={selectedGroupKey}
+                    onChange={(e) => handleSelectStockGroup(e.target.value)}
+                    disabled={loadingEligible || stockGroups.length === 0}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl text-slate-900 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-purple-500 disabled:bg-slate-100 disabled:text-slate-400 cursor-pointer disabled:cursor-not-allowed"
+                  >
+                    {loadingEligible ? (
+                      <option value="">Đang tải hiện vật trong kho...</option>
+                    ) : stockGroups.length === 0 ? (
+                      <option value="">Chưa có hiện vật đã nhập kho</option>
+                    ) : (
+                      stockGroups.map((g) => (
+                        <option key={g.key} value={g.key}>
+                          {g.itemType} — {g.unit} ({g.donations.length} khoản • {g.totalQuantity} {g.unit})
+                        </option>
+                      ))
+                    )}
+                  </select>
                 </div>
               </div>
 

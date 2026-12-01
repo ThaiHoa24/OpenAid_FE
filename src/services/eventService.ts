@@ -35,6 +35,9 @@ export interface EventFilterOptions {
   organizationId?: string;
 }
 
+export const DEFAULT_EVENT_IMAGE =
+  "https://images.unsplash.com/photo-1469571486292-0ba58a3f068b?w=1600&auto=format&fit=crop&q=85";
+
 export interface CreateEventInput {
   title: string;
   description: string;
@@ -45,7 +48,7 @@ export interface CreateEventInput {
   contactPerson: string;
   contactPhone: string;
   contactEmail: string;
-  imageUrl?: string;
+  imageUrl?: string | null;
   category: SupportCategory;
   organizationId: string;
   publishImmediately?: boolean;
@@ -102,7 +105,7 @@ export function mapBeEventToEnriched(e: any): EnrichedEvent {
   const tripsCount = Number(e._count?.trips ?? e.tripsCount ?? 0);
 
   const canPhysicalDelete =
-    e.status === "DRAFT" &&
+    (e.status === "DRAFT" || e.status === "REJECTED") &&
     applicationsCount === 0 &&
     donationsCount === 0 &&
     tripsCount === 0;
@@ -118,6 +121,9 @@ export function mapBeEventToEnriched(e: any): EnrichedEvent {
     startDate: e.startDate,
     endDate: e.endDate || e.startDate,
     status: e.status as EventStatus,
+    reviewedById: e.reviewedById || undefined,
+    reviewedAt: e.reviewedAt || undefined,
+    rejectionReason: e.rejectionReason || undefined,
     createdAt: e.createdAt,
     updatedAt: e.updatedAt || e.createdAt,
     contactName: e.contactName || "Ban điều phối",
@@ -125,10 +131,13 @@ export function mapBeEventToEnriched(e: any): EnrichedEvent {
     contactPhone: e.contactPhone || "",
     contactEmail: e.contactEmail || "",
     imageUrl:
-      e.imageUrl ||
-      "https://images.unsplash.com/photo-1469571486292-0ba58a3f068b?w=800&auto=format&fit=crop&q=80",
+      typeof e.imageUrl === "string" && e.imageUrl.trim()
+        ? e.imageUrl.trim()
+        : null,
     category: (e.category as SupportCategory) || "disaster_relief",
     organization: e.organization,
+    createdBy: e.createdBy,
+    reviewedBy: e.reviewedBy,
     volunteerRoles,
     donationNeeds,
     totalRequiredVolunteers,
@@ -287,16 +296,50 @@ export const eventService = {
         : matchedItem?.id || itemTypes[0]?.id || "50000000-0000-4000-8000-000000000001";
 
       const isUnitUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(n.unit.trim());
-      const matchedUnit = units.find(
-        (u) =>
-          u.id === n.unit ||
-          u.code.toLowerCase() === n.unit.toLowerCase() ||
-          u.name.toLowerCase().includes(n.unit.toLowerCase()) ||
-          n.unit.toLowerCase().includes(u.name.toLowerCase())
+      const rawUnit = n.unit.trim().toLowerCase();
+      const UNIT_ALIASES: Record<string, string[]> = {
+        kg: ["kg", "kilogram", "kilôgam", "kí", "ký"],
+        box: ["thùng", "box", "carton"],
+        bottle: ["chai", "bottle"],
+        liter: ["lít", "lit", "liter", "l"],
+        piece: ["chiếc", "cái", "piece", "pcs"],
+        pack: ["gói", "hộp", "bịch", "pack"],
+        set: ["bộ", "phần", "suất", "set"],
+      };
+      const matchedAliasGroup = Object.values(UNIT_ALIASES).find((group) =>
+        group.includes(rawUnit)
       );
+
+      const matchedUnit = units.find((u) => {
+        const uCode = u.code.trim().toLowerCase();
+        const uName = u.name.trim().toLowerCase();
+        if (
+          u.id === n.unit.trim() ||
+          uCode === rawUnit ||
+          uName === rawUnit ||
+          uName.includes(rawUnit) ||
+          rawUnit.includes(uName)
+        ) {
+          return true;
+        }
+        if (matchedAliasGroup) {
+          return matchedAliasGroup.some(
+            (alias) => uCode === alias || uName === alias || uName.includes(alias)
+          );
+        }
+        return false;
+      });
+
+      if (!isUnitUuid && !matchedUnit && units.length > 0) {
+        const validUnitNames = units.map((u) => u.name).join(", ");
+        throw new Error(
+          `Đơn vị "${n.unit}" cho mặt hàng "${n.itemType}" không tồn tại trong danh mục hệ thống. Vui lòng chọn một trong các đơn vị hợp lệ: ${validUnitNames}.`
+        );
+      }
+
       const unitId = isUnitUuid
         ? n.unit.trim()
-        : matchedUnit?.id || units[0]?.id || "60000000-0000-4000-8000-000000000001";
+        : matchedUnit?.id || "60000000-0000-4000-8000-000000000001";
 
       const comboKey = `${itemTypeId}:${unitId}`;
       if (seenNeedKeys.has(comboKey)) {
@@ -337,7 +380,8 @@ export const eventService = {
       });
     }
 
-    const payload = {
+    const trimmedImageUrl = input.imageUrl?.trim();
+    const payload: Record<string, any> = {
       organizationId: input.organizationId,
       title: input.title.trim(),
       description: input.description?.trim() || "",
@@ -346,27 +390,32 @@ export const eventService = {
       contactPhone: input.contactPhone?.trim() || actor.phone || "0905123456",
       startDate: new Date(input.startDate).toISOString(),
       endDate: input.endDate ? new Date(input.endDate).toISOString() : undefined,
+      category: input.category,
+      submitForApproval: Boolean(input.publishImmediately),
+      ...(trimmedImageUrl ? { imageUrl: trimmedImageUrl } : {}),
       volunteerRoles: volunteerRoles.length > 0 ? volunteerRoles : undefined,
       donationNeeds: donationNeeds.length > 0 ? donationNeeds : undefined,
     };
 
-    // 2. Call BE API POST /api/events
-    const createdEvent = await apiClient.post<any, any>("/events", payload);
+    // 2. Call BE API POST /api/events (fallback without imageUrl if BE DTO rejects unknown property)
+    let createdEvent: any;
+    try {
+      createdEvent = await apiClient.post<any, any>("/events", payload);
+    } catch (err: any) {
+      if (
+        trimmedImageUrl &&
+        typeof err?.message === "string" &&
+        err.message.toLowerCase().includes("imageurl")
+      ) {
+        const { imageUrl: _ignored, ...payloadWithoutImage } = payload;
+        createdEvent = await apiClient.post<any, any>("/events", payloadWithoutImage);
+      } else {
+        throw err;
+      }
+    }
 
     if (!createdEvent || !createdEvent.id) {
       throw new Error("Không thể tạo chiến dịch cứu trợ trên máy chủ.");
-    }
-
-    // 3. If publishImmediately is checked, publish right away
-    if (input.publishImmediately) {
-      try {
-        await apiClient.patch(`/events/${createdEvent.id}/status`, {
-          status: "PUBLISHED",
-        });
-        createdEvent.status = "PUBLISHED";
-      } catch (pubErr: any) {
-        console.warn("Event created as DRAFT but failed to publish immediately:", pubErr);
-      }
     }
 
     return mapBeEventToEnriched(createdEvent);
@@ -389,6 +438,9 @@ export const eventService = {
     if (updates.contactPhone) payload.contactPhone = updates.contactPhone.trim();
     if (updates.startDate) payload.startDate = new Date(updates.startDate).toISOString();
     if (updates.endDate) payload.endDate = new Date(updates.endDate).toISOString();
+    if (updates.imageUrl !== undefined) {
+      payload.imageUrl = updates.imageUrl ? updates.imageUrl.trim() : null;
+    }
 
     const updated = await apiClient.patch<any, any>(`/events/${eventId}`, payload);
     return mapBeEventToEnriched(updated);

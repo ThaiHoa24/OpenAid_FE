@@ -236,7 +236,14 @@ export const adminService = {
    */
   async moderateEventStatus(
     eventId: string,
-    status: "PUBLISHED" | "CLOSED" | "CANCELLED" | "SUSPENDED" | "DRAFT",
+    status:
+      | "PUBLISHED"
+      | "CLOSED"
+      | "CANCELLED"
+      | "SUSPENDED"
+      | "DRAFT"
+      | "REJECTED"
+      | "PENDING_APPROVAL",
     reason?: string
   ): Promise<EnrichedEvent> {
     const updated = await apiClient.patch<any, any>(

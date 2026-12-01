@@ -101,7 +101,11 @@ export const volunteerService = {
       const events = await eventService.getAll({ organizationId, includeDrafts: true });
       if (events.length === 0) return [];
       const results = await Promise.all(
-        events.map((e) => this.getByEvent(e.id).catch(() => []))
+        events.map((e) =>
+          this.getByEvent(e.id)
+            .then((list) => list.map((a) => (a.event ? a : { ...a, event: e })))
+            .catch(() => [])
+        )
       );
       return results.flat();
     }

@@ -231,7 +231,7 @@ export default function OrganizerDonationsPage() {
                   <span>
                     {t("organizer.donations.campaignLabel")}{" "}
                     <Link href={`/events/${d.eventId}`} className="font-semibold text-emerald-600 hover:underline">
-                      {d.event?.title || "Campaign"}
+                      {d.event?.title || events.find((ev) => ev.id === d.eventId)?.title || "Chưa xác định"}
                     </Link>
                   </span>
                   <span className="flex items-center gap-1">

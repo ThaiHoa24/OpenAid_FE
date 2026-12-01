@@ -244,7 +244,14 @@ export const transparencyService = {
           : [],
       };
     } catch (err: any) {
-      if (err.message?.includes("404") || err.message?.includes("not found")) {
+      const msg = (err?.message || "").toLowerCase();
+      if (
+        err?.status === 404 ||
+        msg.includes("404") ||
+        msg.includes("not found") ||
+        msg.includes("không tồn tại") ||
+        msg.includes("không tìm thấy")
+      ) {
         return null;
       }
       throw err;

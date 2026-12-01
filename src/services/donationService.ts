@@ -10,6 +10,8 @@ import type {
 } from "@/types";
 
 export interface EnrichedDonation extends Donation {
+  itemTypeId?: string;
+  unitId?: string;
   donor?: User;
   event?: Event;
   organization?: Organization;
@@ -34,6 +36,8 @@ function mapBeDonationToEnriched(d: any): EnrichedDonation {
     userId: d.donorId || d.userId,
     donorId: d.donorId || d.userId,
     donationNeedId: d.donationNeedId,
+    itemTypeId: d.itemTypeId || d.itemType?.id,
+    unitId: d.unitId || d.unit?.id,
     itemType: d.itemType?.name || d.itemType || "Hàng cứu trợ",
     unit: d.unit?.name || d.unit || "phần",
     quantity: isNaN(quantity) ? 0 : quantity,
@@ -122,7 +126,11 @@ export const donationService = {
       const events = await eventService.getAll({ organizationId, includeDrafts: true });
       if (events.length === 0) return [];
       const results = await Promise.all(
-        events.map((e) => this.getByEvent(e.id).catch(() => []))
+        events.map((e) =>
+          this.getByEvent(e.id)
+            .then((list) => list.map((d) => (d.event ? d : { ...d, event: e })))
+            .catch(() => [])
+        )
       );
       return results.flat();
     }

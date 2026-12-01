@@ -180,7 +180,7 @@ export default function OrganizerVolunteersPage() {
                     <div className="text-xs text-slate-500 mt-0.5">
                       {t("organizer.volunteers.campaignLabel")}{" "}
                       <Link href={`/events/${app.eventId}`} className="font-semibold text-emerald-600 hover:underline">
-                        {app.event?.title || "Event"}
+                        {app.event?.title || events.find((ev) => ev.id === app.eventId)?.title || "Chưa xác định"}
                       </Link>
                     </div>
                   </div>

@@ -101,7 +101,11 @@ export const batchService = {
       const events = await eventService.getAll({ organizationId, includeDrafts: true });
       if (events.length === 0) return [];
       const results = await Promise.all(
-        events.map((e) => this.getByEvent(e.id).catch(() => []))
+        events.map((e) =>
+          this.getByEvent(e.id)
+            .then((list) => list.map((b) => (b.event ? b : { ...b, event: e })))
+            .catch(() => [])
+        )
       );
       return results.flat();
     }
@@ -136,20 +140,22 @@ export const batchService = {
     unit?: string
   ): Promise<Donation[]> {
     const donations = await donationService.getByEvent(eventId);
-    let list = donations.filter((d) => d.status === "RECEIVED");
+    let list = donations.filter((d) => d.status === "RECEIVED" && !d.batchId);
 
     if (itemType) {
+      const targetItem = itemType.trim().toLowerCase();
       list = list.filter(
         (d) =>
-          d.itemType.toLowerCase() === itemType.toLowerCase() ||
-          (d as any).itemTypeId === itemType
+          d.itemTypeId === itemType ||
+          d.itemType.trim().toLowerCase() === targetItem
       );
     }
     if (unit) {
+      const targetUnit = unit.trim().toLowerCase();
       list = list.filter(
         (d) =>
-          d.unit.toLowerCase() === unit.toLowerCase() ||
-          (d as any).unitId === unit
+          d.unitId === unit ||
+          d.unit.trim().toLowerCase() === targetUnit
       );
     }
 

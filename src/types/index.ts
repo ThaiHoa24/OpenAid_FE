@@ -62,7 +62,13 @@ export interface OrganizationMember {
   organization?: Organization;
 }
 
-export type EventStatus = "DRAFT" | "PUBLISHED" | "CLOSED" | "CANCELLED";
+export type EventStatus =
+  | "DRAFT"
+  | "PENDING_APPROVAL"
+  | "PUBLISHED"
+  | "REJECTED"
+  | "CLOSED"
+  | "CANCELLED";
 
 export type SupportCategory =
   | "disaster_relief"
@@ -186,15 +192,30 @@ export interface Event {
   startDate: string;
   endDate: string;
   status: EventStatus;
+  reviewedById?: string;
+  reviewedAt?: string;
+  rejectionReason?: string;
   createdAt: string;
   updatedAt: string;
 
   // UI extensions
   area: string;
-  imageUrl: string;
+  imageUrl?: string | null;
   category: SupportCategory;
   contactEmail: string;
   organization?: Organization;
+  createdBy?: {
+    id: string;
+    email?: string;
+    fullName?: string;
+    phoneNumber?: string;
+    avatarUrl?: string;
+  };
+  reviewedBy?: {
+    id: string;
+    email?: string;
+    fullName?: string;
+  };
   volunteerRoles?: VolunteerRole[];
   donationNeeds?: DonationNeed[];
 }

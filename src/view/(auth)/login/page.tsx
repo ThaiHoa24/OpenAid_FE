@@ -60,7 +60,6 @@ export default function LoginPage() {
         ? "Sai tên tài khoản hoặc mật khẩu. Vui lòng thử lại."
         : rawError;
       setLoginError(message);
-      showToast(message, "error");
     }
   };
 
@@ -76,8 +75,6 @@ export default function LoginPage() {
       showToast(`Đã đăng nhập: ${result.user.name}`, "success");
       if (result.user.systemRole === "ADMIN") {
         router.push("/admin/dashboard");
-      } else if (demoEmail.includes("organizer")) {
-        router.push("/organizer/dashboard");
       } else {
         router.push("/");
       }

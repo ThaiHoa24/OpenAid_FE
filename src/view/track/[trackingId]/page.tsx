@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState, use } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   Package,
   Layers,
@@ -10,6 +11,7 @@ import {
   Clock,
   ShieldCheck,
   ArrowLeft,
+  ArrowRight,
   Building2,
   AlertCircle,
   Eye,
@@ -26,10 +28,14 @@ export default function TrackingDetailPage({
   params: Promise<{ trackingId: string }>;
 }) {
   const resolvedParams = use(params);
-  const trackingId = resolvedParams.trackingId;
+  const trackingId = decodeURIComponent(resolvedParams.trackingId);
+  const router = useRouter();
 
   const [data, setData] = useState<PublicTrackingResult | null>(null);
   const [loading, setLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [retryCode, setRetryCode] = useState(trackingId);
+  const [retryInputError, setRetryInputError] = useState<string | null>(null);
   const [selectedPhoto, setSelectedPhoto] = useState<{
     imageUrl: string;
     caption: string;
@@ -37,11 +43,58 @@ export default function TrackingDetailPage({
   } | null>(null);
 
   useEffect(() => {
-    transparencyService.trackByTrackingId(trackingId).then((res) => {
-      setData(res);
-      setLoading(false);
-    });
+    let isMounted = true;
+    setLoading(true);
+    setErrorMessage(null);
+    setData(null);
+    setRetryCode(trackingId);
+    setRetryInputError(null);
+
+    transparencyService
+      .trackByTrackingId(trackingId)
+      .then((res) => {
+        if (!isMounted) return;
+        setData(res);
+        if (!res) {
+          setErrorMessage(
+            `Mã vận đơn "${trackingId}" không tồn tại hoặc không chính xác. Vui lòng kiểm tra lại và nhập đúng mã vận đơn.`
+          );
+        }
+      })
+      .catch((err) => {
+        if (!isMounted) return;
+        setData(null);
+        setErrorMessage(
+          err instanceof Error && err.message
+            ? `${err.message}. Vui lòng kiểm tra lại và nhập đúng mã vận đơn.`
+            : "Không thể tra cứu mã vận đơn lúc này. Vui lòng thử lại sau."
+        );
+      })
+      .finally(() => {
+        if (isMounted) {
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      isMounted = false;
+    };
   }, [trackingId]);
+
+  const handleRetrySubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = retryCode.trim().toUpperCase();
+    if (!cleaned) {
+      setRetryInputError("Vui lòng nhập mã vận đơn hợp lệ để tiếp tục tra cứu.");
+      return;
+    }
+    setRetryInputError(null);
+    if (cleaned === trackingId.trim().toUpperCase()) {
+      setRetryInputError("Mã này vừa được tra cứu và không tồn tại. Vui lòng nhập mã vận đơn khác.");
+      return;
+    }
+    router.push(`/track/${encodeURIComponent(cleaned)}`);
+  };
 
   if (loading) {
     return (
@@ -56,19 +109,67 @@ export default function TrackingDetailPage({
 
   if (!data) {
     return (
-      <div className="max-w-[1240px] mx-auto px-4 py-20 text-center space-y-6">
-        <div className="w-16 h-16 rounded-full bg-rose-50 text-rose-600 flex items-center justify-center mx-auto">
+      <div className="max-w-xl mx-auto px-4 py-16 sm:py-20 text-center space-y-6">
+        <div className="w-16 h-16 rounded-full bg-rose-50 text-rose-600 border border-rose-100 flex items-center justify-center mx-auto">
           <AlertCircle className="w-8 h-8" />
         </div>
-        <h2 className="text-2xl font-extrabold text-[#1C2B24]">
-          Không Tìm Thấy Mã Vận Đơn
-        </h2>
-        <p className="text-sm text-[#5F6F66] max-w-md mx-auto">
-          Hệ thống không tìm thấy lượt đóng góp nào khớp với mã &quot;{trackingId}&quot;. Vui lòng kiểm tra lại mã hoặc thử một trong các mã mẫu trên hệ thống.
-        </p>
-        <Button href="/track" variant="primary">
-          Quay lại tra cứu
-        </Button>
+
+        <div className="space-y-2">
+          <h2 className="text-2xl font-extrabold text-[#1C2B24]">
+            Không Tìm Thấy Mã Vận Đơn
+          </h2>
+          <p className="text-sm text-[#5F6F66] leading-relaxed">
+            {errorMessage ||
+              `Hệ thống không tìm thấy lượt đóng góp nào khớp với mã "${trackingId}". Vui lòng kiểm tra và nhập lại mã đúng.`}
+          </p>
+        </div>
+
+        <div className="p-4 rounded-2xl bg-rose-50/80 border border-rose-200 text-xs text-rose-700 font-medium text-left flex items-start gap-2.5">
+          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
+          <span>
+            Mã vận đơn thường có định dạng <strong className="font-mono">DON-XXXX-XXXXXX</strong> được cấp ngay sau khi bạn gửi cam kết quyên góp hiện vật.
+          </span>
+        </div>
+
+        {/* Form nhập lại mã vận đơn ngay tại chỗ */}
+        <form onSubmit={handleRetrySubmit} className="space-y-2 text-left">
+          <div className="bg-white p-2.5 rounded-2xl shadow-sm border border-[#E5E7E0] focus-within:border-[#1F4D36] focus-within:ring-2 focus-within:ring-[#1F4D36]/12 flex flex-col sm:flex-row gap-2.5 items-stretch transition">
+            <div className="flex-1 flex items-center gap-2.5 px-3 py-2 bg-[#FAF9F6] rounded-xl">
+              <Package className="w-4 h-4 text-[#1F4D36] shrink-0" />
+              <input
+                type="text"
+                value={retryCode}
+                onChange={(e) => {
+                  setRetryCode(e.target.value);
+                  if (retryInputError) setRetryInputError(null);
+                }}
+                placeholder="Nhập lại mã vận đơn (VD: DON-2026-7K3Q9X)"
+                className="w-full bg-transparent text-sm font-mono font-bold text-[#1C2B24] placeholder:text-slate-400 placeholder:font-sans placeholder:font-normal focus:outline-none uppercase"
+              />
+            </div>
+            <Button
+              type="submit"
+              variant="secondary"
+              size="md"
+              icon={<ArrowRight className="w-4 h-4" />}
+            >
+              Tra cứu lại
+            </Button>
+          </div>
+          {retryInputError && (
+            <p className="text-xs font-medium text-rose-600 px-1">{retryInputError}</p>
+          )}
+        </form>
+
+        <div className="pt-1">
+          <Link
+            href="/track"
+            className="inline-flex items-center gap-1.5 text-xs font-bold text-[#1F4D36] hover:underline"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Quay lại cổng tra cứu & xem mã mẫu</span>
+          </Link>
+        </div>
       </div>
     );
   }

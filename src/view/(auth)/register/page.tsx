@@ -41,6 +41,7 @@ export default function RegisterPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [submitError, setSubmitError] = useState<string>("");
   const [isLoading, setIsLoading] = useState(false);
 
   // OTP Modal states
@@ -92,6 +93,7 @@ export default function RegisterPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setSubmitError("");
     if (!validate()) return;
 
     setIsLoading(true);
@@ -105,13 +107,14 @@ export default function RegisterPage() {
       setIsOtpModalOpen(true);
       setCountdown(60);
     } else {
-      showToast(result.error || "Không thể gửi mã xác thực. Vui lòng kiểm tra lại email.", "error");
+      setSubmitError(result.error || "Không thể gửi mã xác thực. Vui lòng kiểm tra lại email.");
     }
   };
 
   const handleResendOtp = async () => {
     if (countdown > 0 || isResendingOtp) return;
     setIsResendingOtp(true);
+    setOtpError("");
     const result = await sendRegisterOtp(formData.email.trim());
     setIsResendingOtp(false);
 
@@ -119,7 +122,7 @@ export default function RegisterPage() {
       showToast("Đã gửi lại mã OTP mới tới email của bạn!", "success");
       setCountdown(60);
     } else {
-      showToast(result.error || "Gửi lại OTP thất bại.", "error");
+      setOtpError(result.error || "Gửi lại OTP thất bại.");
     }
   };
 
@@ -158,7 +161,6 @@ export default function RegisterPage() {
       }
     } else {
       setOtpError(result.error || "Xác thực OTP thất bại");
-      showToast(result.error || "Xác thực OTP thất bại", "error");
     }
   };
 
@@ -384,6 +386,7 @@ export default function RegisterPage() {
                           onChange={(e) => {
                             setFormData({ ...formData, email: e.target.value });
                             if (errors.email) setErrors((prev) => ({ ...prev, email: "" }));
+                            if (submitError) setSubmitError("");
                           }}
                           placeholder="contact@domain.com"
                           className="bg-transparent text-white text-xs sm:text-sm outline-none w-full pr-8 placeholder:text-gray-500 font-medium"
@@ -489,6 +492,12 @@ export default function RegisterPage() {
                     )}
                   </div>
                 </div>
+
+                {submitError && (
+                  <p className="text-xs font-semibold text-rose-400 pl-1">
+                    {submitError}
+                  </p>
+                )}
 
                 {/* Switch Link */}
                 <div className="text-right text-xs text-gray-400 pt-0.5">

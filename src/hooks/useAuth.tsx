@@ -8,6 +8,7 @@ import React, {
   useState,
 } from "react";
 import { authService, type SessionContext } from "@/services";
+import { useToast } from "@/components/ui/ToastProvider";
 import type { Organization, User } from "@/types";
 
 interface AuthContextValue {
@@ -82,6 +83,7 @@ export function useAuth() {
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const { showToast } = useToast();
   const [session, setSession] = useState<SessionContext | null>(null);
   const [activeOrgId, setActiveOrgId] = useState<string>("");
   const [isLoading, setIsLoading] = useState(true);
@@ -119,7 +121,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     authService.logout();
     setSession(null);
     setActiveOrgId("");
-  }, []);
+    showToast("Đăng xuất thành công", "success");
+  }, [showToast]);
 
   const login = useCallback(async (email: string, password?: string) => {
     try {
