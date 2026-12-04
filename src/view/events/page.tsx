@@ -14,7 +14,7 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { eventService, DEFAULT_EVENT_IMAGE, type EnrichedEvent } from "@/services/eventService";
-import { TIME_FILTERS, SUPPORT_TYPES } from "@/lib/constants";
+import { TIME_FILTERS, SUPPORT_TYPES, getCategoryLabel } from "@/lib/constants";
 import { Button } from "@/components/ui/Button";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import { FilterSelect } from "@/components/ui/FilterSelect";
@@ -242,7 +242,7 @@ function EventsContent() {
                     <div className="relative z-10 flex items-center justify-between w-full">
                       <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/40 backdrop-blur-md text-white text-[11px] font-bold border border-white/15">
                         <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                        <span>{evt.category}</span>
+                        <span>{getCategoryLabel(evt.category)}</span>
                       </span>
                     </div>
 

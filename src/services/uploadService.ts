@@ -41,11 +41,16 @@ export const uploadService = {
       }
     );
 
-    // Format full absolute URL for browser rendering
+    // Format full absolute URL for browser rendering (ensure /api/uploads/:key prefix)
     const serverHost = API_BASE_URL.replace(/\/api\/?$/, "");
+    const normalizedPath = res.url.startsWith("/uploads/")
+      ? `/api${res.url}`
+      : res.url.startsWith("/")
+      ? res.url
+      : `/${res.url}`;
     const fullUrl = res.url.startsWith("http")
       ? res.url
-      : `${serverHost}${res.url.startsWith("/") ? "" : "/"}${res.url}`;
+      : `${serverHost}${normalizedPath}`;
 
     return {
       ...res,

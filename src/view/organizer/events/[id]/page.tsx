@@ -12,6 +12,7 @@ import { volunteerService, type EnrichedVolunteerApplication } from "@/services/
 import { donationService, type EnrichedDonation } from "@/services/donationService";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { ProgressBar } from "@/components/ui/ProgressBar";
+import { getCategoryLabel } from "@/lib/constants";
 import {
   Calendar,
   MapPin,
@@ -316,7 +317,7 @@ export default function OrganizerEventDetailPage({
   const approvedVolunteersCount = volunteers.filter((v) => v.status === "APPROVED").length;
 
   return (
-    <div className="max-w-[1240px] mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+    <div className="w-full space-y-5 pb-10">
       {/* Top Breadcrumb & Back */}
       <div className="flex items-center justify-between gap-4">
         <Link
@@ -350,7 +351,7 @@ export default function OrganizerEventDetailPage({
               </span>
               <StatusBadge status={event.status} />
               <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700">
-                {event.category}
+                {getCategoryLabel(event.category)}
               </span>
               <span className="text-xs text-[#5F6F66]">
                 Khu vực: <strong className="text-[#1C2B24]">{event.area}</strong>

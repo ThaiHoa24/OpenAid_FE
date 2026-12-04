@@ -10,6 +10,7 @@ import {
   Users,
 } from "lucide-react";
 import type { CampaignRecommendation } from "@/types/chatbot";
+import { getCategoryLabel } from "@/lib/constants";
 
 interface CampaignRecommendationCardProps {
   campaign: CampaignRecommendation;
@@ -91,7 +92,7 @@ export function CampaignRecommendationCard({
         {/* Bottom category badge */}
         <div className="absolute bottom-2.5 left-2.5 right-2.5">
           <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-white/92 text-forest-800 shadow-xs max-w-full truncate">
-            {campaign.category}
+            {getCategoryLabel(campaign.category)}
           </span>
         </div>
       </div>

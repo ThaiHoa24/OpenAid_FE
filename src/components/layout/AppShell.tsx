@@ -224,7 +224,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </aside>
 
           {/* Console Body */}
-          <main className="flex-1 min-w-0 p-4 sm:p-6 lg:p-8 pt-20">
+          <main className="flex-1 min-w-0 p-4 sm:p-6 lg:px-8 lg:py-6">
             {/* Mobile Subnav Strip */}
             <div className="lg:hidden flex items-center gap-2 overflow-x-auto pb-3 mb-6 -mx-4 px-4 scrollbar-none border-b border-[#E5E7E0]">
               {(isOrganizerRoute ? organizerLinks : adminLinks).map((item) => {

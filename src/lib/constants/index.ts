@@ -29,6 +29,12 @@ export const SUPPORT_CATEGORIES = [
 
 export type SupportCategoryId = typeof SUPPORT_CATEGORIES[number]["id"];
 
+export function getCategoryLabel(category?: string | null): string {
+  if (!category) return "Cứu trợ thiên tai";
+  const matched = SUPPORT_CATEGORIES.find((c) => c.id === category);
+  return matched ? matched.label : category;
+}
+
 export const AREAS = [
   "Tất cả khu vực",
   "Hòa Vang, Đà Nẵng",

@@ -13,6 +13,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import type { EnrichedEvent } from "@/services/eventService";
+import { getCategoryLabel } from "@/lib/constants";
 
 interface HeroProps {
   campaigns?: EnrichedEvent[];
@@ -73,39 +74,52 @@ export function Hero({ campaigns = [], isLoading = false }: HeroProps) {
       location: evt.location || evt.area || "",
       startDate: evt.startDate,
       endDate: evt.endDate,
-      category: evt.category || "Cứu trợ",
+      category: getCategoryLabel(evt.category),
       imageUrl: evt.imageUrl || FALLBACK_BG,
       isDefault: false,
     }));
   }, [campaigns]);
 
   const [currentIndex, setCurrentIndex] = useState(0);
-  const [isPaused, setIsPaused] = useState(false);
+  const [isTabVisible, setIsTabVisible] = useState(true);
 
-  // Tự động chuyển slide mỗi 7 giây (nếu có nhiều hơn 1 slide và không bị pause)
+  // Đồng bộ trạng thái hiển thị tab để tự động chạy lại ngay khi người dùng quay về tab/ứng dụng
   useEffect(() => {
-    if (slides.length <= 1 || isPaused) return;
+    const syncVisibility = () => {
+      setIsTabVisible(!document.hidden);
+    };
 
-    const timer = setInterval(() => {
+    syncVisibility();
+    document.addEventListener("visibilitychange", syncVisibility);
+    window.addEventListener("focus", syncVisibility);
+
+    return () => {
+      document.removeEventListener("visibilitychange", syncVisibility);
+      window.removeEventListener("focus", syncVisibility);
+    };
+  }, []);
+
+  // Tự động chuyển slide mỗi 7 giây (reset đồng hồ sạch sau mỗi lần chuyển hoặc khi quay lại tab)
+  useEffect(() => {
+    if (slides.length <= 1 || !isTabVisible) return;
+
+    const timer = window.setTimeout(() => {
       setCurrentIndex((prev) => (prev + 1) % slides.length);
     }, 7000);
 
-    return () => clearInterval(timer);
-  }, [slides.length, isPaused]);
+    return () => window.clearTimeout(timer);
+  }, [slides.length, currentIndex, isTabVisible]);
 
-  // Điều hướng trước / sau - reset pause khi user chủ động chuyển slide
+  // Điều hướng trước / sau
   const goToPrev = useCallback(() => {
-    setIsPaused(false);
     setCurrentIndex((prev) => (prev - 1 + slides.length) % slides.length);
   }, [slides.length]);
 
   const goToNext = useCallback(() => {
-    setIsPaused(false);
     setCurrentIndex((prev) => (prev + 1) % slides.length);
   }, [slides.length]);
 
   const goToSlide = useCallback((index: number) => {
-    setIsPaused(false);
     setCurrentIndex(index);
   }, []);
 
@@ -132,10 +146,6 @@ export function Hero({ campaigns = [], isLoading = false }: HeroProps) {
   return (
     <section
       className="relative w-full overflow-hidden h-[100svh] min-h-[100svh] flex items-center pt-20 sm:pt-24"
-      onMouseEnter={() => setIsPaused(true)}
-      onMouseLeave={() => setIsPaused(false)}
-      onFocus={() => setIsPaused(true)}
-      onBlur={() => setIsPaused(false)}
       aria-roledescription="carousel"
       aria-label="Chiến dịch thiện nguyện nổi bật"
     >

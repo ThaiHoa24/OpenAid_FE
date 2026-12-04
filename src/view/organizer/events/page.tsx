@@ -16,7 +16,7 @@ import type { ItemType, Unit } from "@/types";
 import { 
   Calendar, Plus, Trash2, Globe, 
   Ban, CheckCircle, MapPin, Users, Package, 
-  X, Loader2, ArrowUpRight, UploadCloud, Truck,
+  X, Loader2, UploadCloud, Truck,
   Clock, Lock, Send, AlertTriangle
 } from "lucide-react";
 
@@ -358,15 +358,6 @@ export default function OrganizerEventsPage() {
                     <button
                       type="button"
                       disabled
-                      title="Chiến dịch chưa được công khai"
-                      className="px-3 py-1.5 rounded-lg bg-slate-100 text-slate-400 border border-slate-200 text-xs font-semibold flex items-center gap-1 cursor-not-allowed opacity-70"
-                    >
-                      <Lock className="w-3.5 h-3.5" />
-                      <span>{t("common.viewPublic")}</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled
                       title="Đang chờ Admin duyệt — tạm khóa"
                       className="px-3.5 py-1.5 rounded-lg bg-slate-100 text-slate-400 border border-slate-200 text-xs font-semibold flex items-center gap-1.5 cursor-not-allowed opacity-70"
                     >
@@ -394,26 +385,6 @@ export default function OrganizerEventsPage() {
                       <Users className="w-3.5 h-3.5" />
                       <span>Quản lý & Duyệt đơn</span>
                     </Link>
-
-                    {ev.status === "PUBLISHED" || ev.status === "CLOSED" ? (
-                      <Link
-                        href={`/events/${ev.id}`}
-                        className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition-colors flex items-center gap-1 cursor-pointer"
-                      >
-                        {t("common.viewPublic")}
-                        <ArrowUpRight className="w-3.5 h-3.5" />
-                      </Link>
-                    ) : (
-                      <button
-                        type="button"
-                        disabled
-                        title="Chiến dịch chưa được công khai"
-                        className="px-3 py-1.5 rounded-lg bg-slate-100 text-slate-400 border border-slate-200 text-xs font-semibold flex items-center gap-1 cursor-not-allowed opacity-70"
-                      >
-                        <Lock className="w-3.5 h-3.5" />
-                        <span>{t("common.viewPublic")}</span>
-                      </button>
-                    )}
 
                     {(ev.status === "DRAFT" || ev.status === "REJECTED") && (
                       <>
