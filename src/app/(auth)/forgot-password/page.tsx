@@ -8,8 +8,8 @@ import { useToast } from "@/components/ui/ToastProvider";
 import { useTranslation } from "@/hooks/useTranslation";
 import { Button } from "@/components/ui/Button";
 import {
-  Mail, Lock, RotateCcw, AlertCircle, CheckCircle2,
-  ArrowLeft, User, ShieldCheck
+  Mail, Lock, RotateCcw, CheckCircle2,
+  ArrowLeft, Eye, EyeOff
 } from "lucide-react";
 
 type Step = "request" | "verify" | "reset";
@@ -315,39 +315,6 @@ export default function ForgotPasswordPage() {
               </Link>
             </div>
           )}
-
-          {/* Demo Accounts Hint */}
-          <div className="pt-6 border-t border-slate-100">
-            <p className="text-center text-xs text-slate-500 mb-3">
-              {t("forgotPassword.demoHint")}
-            </p>
-            <div className="grid grid-cols-3 gap-2">
-              <button
-                type="button"
-                onClick={() => setEmail("admin@openaid.demo")}
-                className="px-2 py-1.5 bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 rounded-lg text-[10px] font-bold cursor-pointer"
-              >
-                <ShieldCheck className="w-3 h-3 inline mr-1" />
-                Admin
-              </button>
-              <button
-                type="button"
-                onClick={() => setEmail("organizer@openaid.demo")}
-                className="px-2 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-lg text-[10px] font-bold cursor-pointer"
-              >
-                <User className="w-3 h-3 inline mr-1" />
-                Organizer
-              </button>
-              <button
-                type="button"
-                onClick={() => setEmail("user@openaid.demo")}
-                className="px-2 py-1.5 bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 rounded-lg text-[10px] font-bold cursor-pointer"
-              >
-                <User className="w-3 h-3 inline mr-1" />
-                User
-              </button>
-            </div>
-          </div>
         </div>
       </div>
     </div>

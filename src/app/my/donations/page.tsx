@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 
 export default function MyDonationsPage() {
-  const { user, isLoading: authLoading, loginAsDemo } = useAuth();
+  const { user, isLoading: authLoading } = useAuth();
   const { showToast } = useToast();
   const { t, formatDate } = useTranslation();
 
@@ -77,10 +77,10 @@ export default function MyDonationsPage() {
           Vui lòng đăng nhập để xem danh sách quyên góp của bạn.
         </p>
         <button
-          onClick={() => loginAsDemo("user@openaid.demo")}
+          onClick={() => { window.location.href = "/login"; }}
           className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold shadow-sm transition-colors cursor-pointer"
         >
-          Đăng nhập nhanh (Demo User)
+          Đi tới trang Đăng nhập
         </button>
       </div>
     );

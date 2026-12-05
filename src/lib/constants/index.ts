@@ -57,28 +57,6 @@ export const SUPPORT_TYPES = [
   { id: "inkind", label: "Hiện vật cứu trợ" },
 ] as const;
 
-export const FEATURE_STRIP_ITEMS = [
-  {
-    iconName: "ShieldCheck",
-    title: "Tổ chức được xác thực",
-    desc: "Kiểm duyệt pháp lý nghiêm ngặt các tổ chức, hội từ thiện trước khi phát động chiến dịch.",
-  },
-  {
-    iconName: "Package",
-    title: "Mã vận đơn Tracking ID",
-    desc: "Cấp mã tra cứu duy nhất cho từng lượt đóng góp hiện vật của nhà hảo tâm.",
-  },
-  {
-    iconName: "Layers",
-    title: "Truy vết cấp Lô hàng",
-    desc: "Chuỗi vật lý khép kín: Hiện vật → Lô hàng (Batch) → Chuyến xe → Điểm phát → Bằng chứng.",
-  },
-  {
-    iconName: "Clock",
-    title: "Dòng thời gian công khai",
-    desc: "Kiểm toán minh bạch: ai bàn giao, lúc nào, số lượng bao nhiêu kèm hình ảnh đối soát.",
-  },
-];
 
 export const WORKFLOW_STEPS = [
   { step: "01", title: "Phát động", desc: "Tổ chức công bố danh mục nhu yếu phẩm và định mức cần tiếp nhận." },

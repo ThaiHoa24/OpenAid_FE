@@ -12,7 +12,7 @@ import {
 import Link from "next/link";
 
 export default function ProfilePage() {
-  const { user, session, logout, updateProfile, refreshSession, loginAsDemo } = useAuth();
+  const { user, session, logout, updateProfile, refreshSession } = useAuth();
   const { showToast } = useToast();
   const { t, formatDate } = useTranslation();
 
@@ -67,10 +67,10 @@ export default function ProfilePage() {
           Vui lòng đăng nhập để xem hồ sơ cá nhân.
         </p>
         <button
-          onClick={() => loginAsDemo("user@openaid.demo")}
+          onClick={() => { window.location.href = "/login"; }}
           className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold shadow-sm transition-colors cursor-pointer"
         >
-          Đăng nhập nhanh (Demo User)
+          Đi tới trang Đăng nhập
         </button>
       </div>
     );

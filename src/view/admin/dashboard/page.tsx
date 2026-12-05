@@ -29,7 +29,7 @@ import {
 } from "lucide-react";
 
 export default function AdminDashboardPage() {
-  const { user, isAdmin, loginAsDemo } = useAuth();
+  const { user, isAdmin } = useAuth();
   const { t, formatDateTime } = useTranslation();
   const { showToast } = useToast();
 
@@ -83,7 +83,7 @@ export default function AdminDashboardPage() {
           {t("admin.dashboard.accessDeniedDesc")}
         </p>
         <button
-          onClick={() => loginAsDemo("admin@openaid.demo")}
+          onClick={() => { window.location.href = "/login"; }}
           className="w-full py-2.5 bg-[#1F4D36] hover:bg-[#153826] text-white rounded-xl text-xs font-semibold shadow-sm transition-colors cursor-pointer"
         >
           {t("admin.dashboard.loginAsAdminBtn")}

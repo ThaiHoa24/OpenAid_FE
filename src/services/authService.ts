@@ -98,15 +98,6 @@ export const authService = {
     }
   },
 
-  isOrganizerOf(userId: string, organizationId: string): boolean {
-    const ctx = this.getSessionContext();
-    if (ctx?.user.id === userId && ctx.user.systemRole === "ADMIN") return true;
-    return Boolean(
-      ctx?.memberships.some(
-        (m) => m.organization.id === organizationId && m.role === "ORGANIZER"
-      )
-    );
-  },
 
   async login(email: string, password: string): Promise<SessionContext> {
     const normalized = email.trim().toLowerCase();
@@ -450,62 +441,4 @@ export const authService = {
     return mapped;
   },
 
-  async createOrganizationForUser(
-    userId: string,
-    payload: {
-      name: string;
-      description: string;
-      contactEmail: string;
-      contactPhone: string;
-      address: string;
-      website?: string;
-    }
-  ): Promise<Organization> {
-    const orgCode =
-      payload.name
-        .trim()
-        .split(/\s+/)
-        .map((w) => w[0])
-        .join("")
-        .toUpperCase() +
-      "-" +
-      Math.floor(100 + Math.random() * 900);
-
-    const org = await apiClient.post<any, Organization>("/organizations", {
-      name: payload.name.trim(),
-      code: orgCode,
-      description: payload.description.trim(),
-      email: payload.contactEmail.trim(),
-      phoneNumber: payload.contactPhone.trim(),
-      address: payload.address.trim(),
-    });
-
-    if (!org) {
-      throw new Error("Không thể tạo tổ chức cứu trợ.");
-    }
-
-    // Refresh session memberships
-    const ctx = this.getSessionContext();
-    if (ctx) {
-      const newMembership: UserMembershipDetail = {
-        membership: {
-          id: org.id,
-          userId,
-          organizationId: org.id,
-          role: "ORGANIZER",
-          createdAt: new Date().toISOString(),
-          joinedAt: new Date().toISOString(),
-        },
-        organization: org,
-        role: "ORGANIZER",
-      };
-      const updatedMemberships = [...ctx.memberships, newMembership];
-      if (typeof window !== "undefined") {
-        window.localStorage.setItem("currentMemberships", JSON.stringify(updatedMemberships));
-        window.dispatchEvent(new Event("openaid-auth-changed"));
-      }
-    }
-
-    return org;
-  },
 };

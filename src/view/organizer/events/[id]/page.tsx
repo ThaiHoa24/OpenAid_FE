@@ -53,7 +53,7 @@ export default function OrganizerEventDetailPage({
   const eventId = resolvedParams.id;
 
   const router = useRouter();
-  const { user, session, activeOrganization, isOrganizer, loginAsDemo } = useAuth();
+  const { user, session, activeOrganization, isOrganizer } = useAuth();
   const { showToast } = useToast();
   const { formatDate, formatDateTime } = useTranslation();
 
@@ -241,7 +241,7 @@ export default function OrganizerEventDetailPage({
           Khu vực quản lý chiến dịch chỉ dành cho tài khoản thuộc Ban tổ chức cứu trợ.
         </p>
         <button
-          onClick={() => loginAsDemo("organizer@openaid.demo")}
+          onClick={() => { window.location.href = "/login"; }}
           className="w-full py-2.5 bg-[#1F4D36] hover:bg-[#153a28] text-white rounded-full text-xs font-bold transition cursor-pointer"
         >
           Đăng nhập vai trò Ban tổ chức (Demo)

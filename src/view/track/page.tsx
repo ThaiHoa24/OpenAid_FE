@@ -16,12 +16,6 @@ export default function TrackLandingPage() {
     router.push(`/track/${encodeURIComponent(code.trim().toUpperCase())}`);
   };
 
-  const sampleCodes = [
-    { code: "DON-2026-7K3Q9X", label: "50 kg Gạo tẻ thơm (Đã bàn giao tại thôn bản)" },
-    { code: "DON-2026-5W9K2N", label: "500 Chai nước khoáng (Đang trên chuyến xe)" },
-    { code: "DON-2026-3H6V8B", label: "60 kg Gạo cứu trợ (Đã nhập kho an toàn)" },
-    { code: "DON-2026-2F7J9K", label: "50 kg Gạo đóng góp (Mới cam kết)" },
-  ];
 
   return (
     <div className="max-w-[1240px] mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-20 space-y-16">
@@ -65,21 +59,6 @@ export default function TrackLandingPage() {
           </Button>
         </form>
 
-        {/* Sample Codes */}
-        <div className="pt-2 flex flex-wrap items-center justify-center gap-2 text-xs">
-          <span className="text-[#5F6F66] font-semibold">Mã thử nghiệm:</span>
-          {sampleCodes.map((s) => (
-            <button
-              key={s.code}
-              type="button"
-              onClick={() => router.push(`/track/${s.code}`)}
-              className="px-3 py-1.5 rounded-full bg-white hover:bg-[#E6EFE3] border border-[#E5E7E0] font-mono text-[11px] font-bold text-[#1F4D36] transition cursor-pointer"
-              title={s.label}
-            >
-              {s.code}
-            </button>
-          ))}
-        </div>
       </div>
 
       {/* 3 Steps of Traceability */}

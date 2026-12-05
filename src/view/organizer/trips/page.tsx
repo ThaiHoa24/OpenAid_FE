@@ -19,7 +19,7 @@ import {
 } from "lucide-react";
 
 export default function OrganizerTripsPage() {
-  const { user, activeOrganization, isOrganizer, loginAsDemo } = useAuth();
+  const { user, activeOrganization, isOrganizer } = useAuth();
   const { showToast } = useToast();
   const { t, formatDate } = useTranslation();
 
@@ -52,9 +52,9 @@ export default function OrganizerTripsPage() {
   const [batchDistributions, setBatchDistributions] = useState<
     Record<string, { selected: boolean; quantity: number }>
   >({});
-  const [distNote, setDistNote] = useState<string>("Bà con trật tự nhận quà theo danh sách thôn");
-  const [evidenceUrl, setEvidenceUrl] = useState<string>("https://images.unsplash.com/photo-1593113630400-ea4288922497?w=800&auto=format&fit=crop&q=80");
-  const [evidenceCaption, setEvidenceCaption] = useState<string>("Bàn giao quà cứu trợ tại nhà văn hóa thôn");
+  const [distNote, setDistNote] = useState<string>("");
+  const [evidenceUrl, setEvidenceUrl] = useState<string>("");
+  const [evidenceCaption, setEvidenceCaption] = useState<string>("");
   const [privacyConfirmed, setPrivacyConfirmed] = useState<boolean>(true);
   const [isUploadingEvidence, setIsUploadingEvidence] = useState<boolean>(false);
 
@@ -365,7 +365,7 @@ export default function OrganizerTripsPage() {
           {t("common.organizerOnly")}
         </p>
         <button
-          onClick={() => loginAsDemo("organizer@openaid.demo")}
+          onClick={() => { window.location.href = "/login"; }}
           className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold shadow-sm transition-colors"
         >
           {t("auth.demoOrganizer")}

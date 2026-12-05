@@ -63,23 +63,6 @@ export default function LoginPage() {
     }
   };
 
-  const fillDemoAccount = async (demoEmail: string) => {
-    setEmail(demoEmail);
-    setPassword("123456");
-    setErrors({});
-    setLoginError("");
-    setIsLoading(true);
-    const result = await login(demoEmail, "123456");
-    setIsLoading(false);
-    if (result.success && result.user) {
-      showToast(`Đã đăng nhập: ${result.user.name}`, "success");
-      if (result.user.systemRole === "ADMIN") {
-        router.push("/admin/dashboard");
-      } else {
-        router.push("/");
-      }
-    }
-  };
 
   return (
     <div className="relative h-full w-full bg-[#141822] text-white flex flex-col overflow-hidden pt-20 pb-6 px-4 sm:px-6 lg:px-8">
@@ -256,38 +239,6 @@ export default function LoginPage() {
                 </button>
               </form>
 
-              {/* 1-Click Demo Accounts */}
-              <div className="pt-2 border-t border-white/10 space-y-2">
-                <span className="text-[9px] font-black uppercase tracking-wider text-gray-400">
-                  Đăng nhập nhanh 1-Click (Tài khoản mẫu)
-                </span>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => fillDemoAccount("organizer@openaid.demo")}
-                    className="p-2 rounded-xl bg-[#222836] hover:bg-[#2b3345] border border-white/5 text-left transition cursor-pointer group"
-                  >
-                    <p className="text-[11px] font-bold text-emerald-400 group-hover:text-emerald-300">Ban Tổ Chức</p>
-                    <p className="text-[9px] text-gray-400 truncate">organizer@demo</p>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => fillDemoAccount("user@openaid.demo")}
-                    className="p-2 rounded-xl bg-[#222836] hover:bg-[#2b3345] border border-white/5 text-left transition cursor-pointer group"
-                  >
-                    <p className="text-[11px] font-bold text-white group-hover:text-gray-200">Tình Nguyện</p>
-                    <p className="text-[9px] text-gray-400 truncate">user@demo</p>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => fillDemoAccount("admin@openaid.demo")}
-                    className="p-2 rounded-xl bg-[#222836] hover:bg-[#2b3345] border border-white/5 text-left transition cursor-pointer group"
-                  >
-                    <p className="text-[11px] font-bold text-purple-400 group-hover:text-purple-300">Quản Trị</p>
-                    <p className="text-[9px] text-gray-400 truncate">admin@demo</p>
-                  </button>
-                </div>
-              </div>
             </div>
           </div>
         </div>

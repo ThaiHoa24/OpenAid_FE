@@ -1,0 +1,10 @@
+node_modules
+.next
+.git
+.agents
+.env
+.env.*
+!.env.example
+*.tsbuildinfo
+src/app/docx
+npm-debug.log*

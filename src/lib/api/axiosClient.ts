@@ -43,7 +43,7 @@ apiClient.interceptors.response.use(
     let errorMessage = "Đã có lỗi xảy ra. Vui lòng thử lại.";
 
     if (error.code === "ERR_NETWORK" || error.message?.includes("Network Error")) {
-      errorMessage = `Không thể kết nối đến máy chủ Backend (${API_BASE_URL}). Vui lòng đảm bảo Backend đang chạy.`;
+      errorMessage = "Không thể kết nối đến máy chủ. Vui lòng kiểm tra kết nối mạng và thử lại.";
     } else if (error.response?.data?.message) {
       const msg = error.response.data.message;
       if (Array.isArray(msg)) {

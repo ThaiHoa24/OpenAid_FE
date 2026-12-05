@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 
 export default function OrganizerVolunteersPage() {
-  const { user, activeOrganization, isOrganizer, loginAsDemo } = useAuth();
+  const { user, activeOrganization, isOrganizer } = useAuth();
   const { showToast } = useToast();
   const { t, formatDate, formatDateTime } = useTranslation();
 
@@ -71,7 +71,7 @@ export default function OrganizerVolunteersPage() {
           {t("organizer.dashboard.accessDeniedDesc")}
         </p>
         <button
-          onClick={() => loginAsDemo("organizer@openaid.demo")}
+          onClick={() => { window.location.href = "/login"; }}
           className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold shadow-sm transition-colors cursor-pointer"
         >
           {t("organizer.dashboard.loginAsOrganizerBtn")}

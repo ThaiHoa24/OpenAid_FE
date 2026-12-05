@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 
 export default function AdminUsersPage() {
-  const { user, isAdmin, loginAsDemo } = useAuth();
+  const { user, isAdmin } = useAuth();
   const { showToast } = useToast();
   const { t, formatDate } = useTranslation();
 
@@ -70,10 +70,10 @@ export default function AdminUsersPage() {
           Chỉ quản trị viên hệ thống mới có quyền truy cập trang này.
         </p>
         <button
-          onClick={() => loginAsDemo("admin@openaid.demo")}
+          onClick={() => { window.location.href = "/login"; }}
           className="w-full py-2.5 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-xs font-semibold shadow-sm transition-colors cursor-pointer"
         >
-          Đăng nhập Admin Demo
+          Đi tới trang Đăng nhập
         </button>
       </div>
     );

@@ -21,7 +21,7 @@ import {
 } from "lucide-react";
 
 export default function OrganizerEventsPage() {
-  const { user, activeOrganization, isOrganizer, loginAsDemo } = useAuth();
+  const { user, activeOrganization, isOrganizer } = useAuth();
   const { showToast } = useToast();
   const { t, formatDate } = useTranslation();
 
@@ -44,8 +44,8 @@ export default function OrganizerEventsPage() {
     endDate: new Date(Date.now() + 86400000 * 7).toISOString().split("T")[0],
     contactPerson: user?.name || "Ban Tổ Chức",
     contactPhone: user?.phone || "0905123456",
-    contactEmail: user?.email || "contact@openaid.demo",
-    imageUrl: "https://images.unsplash.com/photo-1547082299-de196ea013d6?w=800&auto=format&fit=crop&q=80",
+    contactEmail: user?.email || "",
+    imageUrl: "",
     category: "disaster_relief",
     organizationId: activeOrganization?.id || "",
     publishImmediately: true,
@@ -204,7 +204,7 @@ export default function OrganizerEventsPage() {
           {t("organizer.dashboard.accessDeniedDesc")}
         </p>
         <button
-          onClick={() => loginAsDemo("organizer@openaid.demo")}
+          onClick={() => { window.location.href = "/login"; }}
           className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold shadow-sm transition-colors cursor-pointer"
         >
           {t("organizer.dashboard.loginAsOrganizerBtn")}

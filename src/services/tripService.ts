@@ -411,44 +411,4 @@ export const tripService = {
     return updatedTrip;
   },
 
-  /**
-   * Atomic: Ghi nhận phân phối + tải lên minh chứng trong 1 request (POST /api/trips/:id/distribute-with-evidence)
-   * Kết hợp tạo biên bản cấp phát và tải lên ảnh minh chứng trong 1 transaction.
-   * Nếu một trong hai thất bại, cả hai rollback.
-   */
-  async recordDistributionWithEvidence(
-    payload: {
-      tripId: string;
-      tripBatchId: string; // TripBatch ID (trip.batches[].id)
-      distributionPointId: string;
-      distributedQuantity: number;
-      beneficiaryCount?: number;
-      notes?: string;
-      imageUrl: string;
-      caption: string;
-      privacyConfirmed: boolean;
-    },
-    actor: User
-  ): Promise<EnrichedTrip> {
-    const res = await apiClient.post<any, any>(
-      `/trips/${payload.tripId}/distribute-with-evidence`,
-      {
-        tripBatchId: payload.tripBatchId,
-        distributionPointId: payload.distributionPointId,
-        distributedQuantity: payload.distributedQuantity.toString(),
-        beneficiaryCount: payload.beneficiaryCount || 0,
-        notes: payload.notes?.trim(),
-        imageUrl: payload.imageUrl.trim(),
-        caption: payload.caption.trim(),
-        privacyConfirmed: payload.privacyConfirmed,
-      }
-    );
-
-    // Return fresh trip details
-    const updatedTrip = await this.getById(payload.tripId);
-    if (!updatedTrip) {
-      throw new Error("Không thể tải lại dữ liệu chuyến đi sau khi phân phối.");
-    }
-    return updatedTrip;
-  },
 };

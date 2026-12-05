@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 
 export default function OrganizerTransparencyPage() {
-  const { user, activeOrganization, isOrganizer, loginAsDemo } = useAuth();
+  const { user, activeOrganization, isOrganizer } = useAuth();
   const { showToast } = useToast();
   const { t, formatDate, formatDateTime } = useTranslation();
 
@@ -95,7 +95,7 @@ export default function OrganizerTransparencyPage() {
           {t("common.organizerOnly")}
         </p>
         <button
-          onClick={() => loginAsDemo("organizer@openaid.demo")}
+          onClick={() => { window.location.href = "/login"; }}
           className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold shadow-sm transition-colors"
         >
           {t("auth.demoOrganizer")}

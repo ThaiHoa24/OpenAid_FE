@@ -40,7 +40,7 @@ type ConfirmAction =
   | null;
 
 export default function AdminEventsPage() {
-  const { user, isAdmin, loginAsDemo } = useAuth();
+  const { user, isAdmin } = useAuth();
   const { showToast } = useToast();
   const { t, formatDate } = useTranslation();
 
@@ -155,7 +155,7 @@ export default function AdminEventsPage() {
           {t("admin.dashboard.accessDeniedDesc")}
         </p>
         <button
-          onClick={() => loginAsDemo("admin@openaid.demo")}
+          onClick={() => { window.location.href = "/login"; }}
           className="w-full py-2.5 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-xs font-semibold shadow-sm transition-colors cursor-pointer"
         >
           {t("admin.dashboard.loginAsAdminBtn")}

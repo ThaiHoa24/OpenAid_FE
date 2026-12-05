@@ -22,8 +22,7 @@ interface AuthContextValue {
   isLoading: boolean;
   refreshSession: () => void;
   logout: () => void;
-  login: (email: string, password?: string) => Promise<{ success: boolean; user?: User; error?: string }>;
-  loginAsDemo: (email: string) => Promise<boolean>;
+  login: (email: string, password: string) => Promise<{ success: boolean; user?: User; error?: string }>;
   register: (payload: {
     fullName: string;
     email: string;
@@ -69,7 +68,6 @@ const AuthContext = createContext<AuthContextValue>({
   refreshSession: () => {},
   logout: () => {},
   login: async () => ({ success: false, error: "Not initialized" }),
-  loginAsDemo: async () => false,
   register: async () => ({ success: false, error: "Not initialized" }),
   sendRegisterOtp: async () => ({ success: false, error: "Not initialized" }),
   verifyAndRegister: async () => ({ success: false, error: "Not initialized" }),
@@ -124,7 +122,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     showToast("Đăng xuất thành công", "success");
   }, [showToast]);
 
-  const login = useCallback(async (email: string, password?: string) => {
+  const login = useCallback(async (email: string, password: string) => {
     try {
       const ctx = await authService.login(email, password);
       setSession(ctx);
@@ -137,14 +135,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  const loginAsDemo = useCallback(async (email: string) => {
-    try {
-      const res = await login(email, "123456");
-      return res.success;
-    } catch {
-      return false;
-    }
-  }, [login]);
 
   const register = useCallback(async (payload: {
     fullName: string;
@@ -276,7 +266,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         refreshSession: loadSession,
         logout,
         login,
-        loginAsDemo,
         register,
         sendRegisterOtp,
         verifyAndRegister,

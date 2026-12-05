@@ -14,7 +14,7 @@ interface RoleGuardProps {
 }
 
 export function RoleGuard({ allowedRoles, children, fallback }: RoleGuardProps) {
-  const { user, isOrganizer, isAdmin, isLoading, loginAsDemo } = useAuth();
+  const { user, isOrganizer, isAdmin, isLoading } = useAuth();
 
   let currentRole: RoleType = "guest";
   if (isAdmin) {

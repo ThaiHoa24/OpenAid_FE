@@ -64,13 +64,6 @@ function mapBeVolunteerToEnriched(a: any): EnrichedVolunteerApplication {
 }
 
 export const volunteerService = {
-  /**
-   * Lấy danh sách vị trí tình nguyện viên theo sự kiện từ BE
-   */
-  async getRolesByEvent(eventId: string): Promise<VolunteerRole[]> {
-    const event = await eventService.getById(eventId);
-    return event?.volunteerRoles || [];
-  },
 
   /**
    * Lấy danh sách đơn ứng tuyển TNV của bản thân từ BE
@@ -158,29 +151,4 @@ export const volunteerService = {
     return mapBeVolunteerToEnriched(res);
   },
 
-  /**
-   * Điểm danh Check-in ca trực TNV qua BE (POST /api/volunteers/:id/check-in)
-   */
-  async checkIn(
-    applicationId: string,
-    actor: User
-  ): Promise<EnrichedVolunteerApplication> {
-    const res = await apiClient.post<any, any>(
-      `/volunteers/${applicationId}/check-in`
-    );
-    return mapBeVolunteerToEnriched(res);
-  },
-
-  /**
-   * Điểm danh Check-out ca trực TNV qua BE (POST /api/volunteers/:id/check-out)
-   */
-  async checkOut(
-    applicationId: string,
-    actor: User
-  ): Promise<EnrichedVolunteerApplication> {
-    const res = await apiClient.post<any, any>(
-      `/volunteers/${applicationId}/check-out`
-    );
-    return mapBeVolunteerToEnriched(res);
-  },
 };
