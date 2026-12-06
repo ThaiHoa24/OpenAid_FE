@@ -1,5 +1,6 @@
 import { authService } from "./authService";
 import apiClient from "@/lib/api/axiosClient";
+import type { EventDiscoveryPage } from "@/lib/api/eventDiscovery";
 import type {
   DonationNeed,
   Event,
@@ -172,6 +173,16 @@ export const eventService = {
   async getAreas(): Promise<string[]> {
     const list = await apiClient.get<any, string[]>("/events/catalogs/areas");
     return Array.isArray(list) ? list : [];
+  },
+
+  getDiscoveryPage(query: string, skip: number, signal: AbortSignal) {
+    const params = new URLSearchParams(query);
+    if (skip > 0) params.set("skip", String(skip));
+    return apiClient.get<unknown, EventDiscoveryPage>("/events/discovery", {
+      params,
+      signal,
+      headers: { Authorization: false },
+    });
   },
 
   /**

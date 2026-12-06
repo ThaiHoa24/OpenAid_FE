@@ -1,8 +1,7 @@
 "use client";
 
-import React, { useEffect, useState, Suspense } from "react";
+import React, { Suspense, use, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
 import {
   Search,
   Filter,
@@ -13,61 +12,150 @@ import {
   Sparkles,
   RotateCcw,
 } from "lucide-react";
-import { eventService, DEFAULT_EVENT_IMAGE, type EnrichedEvent } from "@/services/eventService";
+import { eventService, DEFAULT_EVENT_IMAGE } from "@/services/eventService";
+import {
+  ALL_EVENT_AREAS,
+  eventDiscoveryParams,
+  type EventDiscoveryFilters,
+  type EventDiscoveryPage,
+} from "@/lib/api/eventDiscovery";
 import { TIME_FILTERS, SUPPORT_TYPES, getCategoryLabel } from "@/lib/constants";
 import { Button } from "@/components/ui/Button";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import { FilterSelect } from "@/components/ui/FilterSelect";
 
-function EventsContent() {
-  const searchParams = useSearchParams();
-  const initialCategory = searchParams.get("category") || "all";
-  const initialArea = searchParams.get("area") || "Tất cả khu vực";
-  const initialQuery = searchParams.get("q") || "";
+interface EventsDiscoveryProps {
+  initialFilters: EventDiscoveryFilters;
+  initialPage: EventDiscoveryPage | null;
+  initialAreas: Promise<string[] | null>;
+}
 
-  const [events, setEvents] = useState<EnrichedEvent[]>([]);
-  const [loading, setLoading] = useState(true);
+interface PageRequest {
+  query: string;
+  skip: number;
+}
+
+const campaignDate = new Intl.DateTimeFormat("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
+
+interface AreaFilterProps {
+  areas: Promise<string[] | null>;
+  value: string;
+  onChange: (value: string) => void;
+}
+
+function areaOptions(value: string, areas: string[]) {
+  return Array.from(new Set([ALL_EVENT_AREAS, value, ...areas]))
+    .map((option) => ({ value: option, label: option }));
+}
+
+function AvailableAreas({ areas, value, onChange }: AreaFilterProps) {
+  const options = use(areas);
+  return (
+    <FilterSelect
+      value={value}
+      onChange={onChange}
+      ariaLabel="Khu vực / Địa bàn"
+      options={areaOptions(value, options ?? [])}
+    />
+  );
+}
+
+function AreaFilter(props: AreaFilterProps) {
+  return (
+    <Suspense fallback={
+      <FilterSelect
+        value={props.value}
+        onChange={props.onChange}
+        ariaLabel="Khu vực / Địa bàn"
+        options={areaOptions(props.value, [])}
+        disabled
+      />
+    }>
+      <AvailableAreas {...props} />
+    </Suspense>
+  );
+}
+
+export default function EventsDiscoveryPage({
+  initialFilters,
+  initialPage,
+  initialAreas,
+}: EventsDiscoveryProps) {
+  const initialQuery = eventDiscoveryParams(initialFilters).toString();
+  const [results, setResults] = useState({ query: initialQuery, page: initialPage });
+  const [lastError, setLastError] = useState<PageRequest | null>(
+    initialPage ? null : { query: initialQuery, skip: 0 },
+  );
+  const [pendingPage, setPendingPage] = useState<PageRequest | null>(null);
+  const requestRef = useRef<AbortController | null>(null);
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
-  const [areas, setAreas] = useState<string[]>([]);
-  const [areasLoading, setAreasLoading] = useState(true);
 
-  // Filter states
-  const [search, setSearch] = useState(initialQuery);
-  const [area, setArea] = useState(initialArea);
+  const [search, setSearch] = useState(initialFilters.search);
+  const [area, setArea] = useState(initialFilters.area);
+  const [category, setCategory] = useState(initialFilters.category);
   const [supportType, setSupportType] = useState("all");
   const [timeFilter, setTimeFilter] = useState("all");
+  const query = eventDiscoveryParams({ search, area, category }).toString();
 
   const resetFilters = () => {
     setSearch("");
-    setArea("Tất cả khu vực");
+    setArea(ALL_EVENT_AREAS);
+    setCategory("all");
     setSupportType("all");
     setTimeFilter("all");
   };
 
-  useEffect(() => {
-    eventService.getAreas().then((res) => {
-      setAreas(res);
-      setAreasLoading(false);
-    });
+  const loadPage = useCallback(async (nextQuery: string, skip: number) => {
+    if (requestRef.current) return;
+    const controller = new AbortController();
+    const request = { query: nextQuery, skip };
+    requestRef.current = controller;
+    setPendingPage(request);
+    setLastError(null);
+
+    try {
+      const page = await eventService.getDiscoveryPage(nextQuery, skip, controller.signal);
+      if (controller.signal.aborted) return;
+      setResults((previous) => {
+        if (skip === 0 || previous.query !== nextQuery || !previous.page) {
+          return { query: nextQuery, page };
+        }
+        const items = new Map(previous.page.items.map((item) => [item.id, item]));
+        for (const item of page.items) items.set(item.id, item);
+        return { query: nextQuery, page: { ...page, items: [...items.values()] } };
+      });
+    } catch {
+      if (!controller.signal.aborted) setLastError(request);
+    } finally {
+      if (requestRef.current === controller) requestRef.current = null;
+      setPendingPage((current) => current === request ? null : current);
+    }
   }, []);
 
   useEffect(() => {
-    setLoading(true);
-    eventService
-      .getAll({
-        search,
-        area: area !== "Tất cả khu vực" ? area : undefined,
-        category: initialCategory !== "all" ? initialCategory : undefined,
-        status: "PUBLISHED",
-      })
-      .then((res) => {
-        setEvents(res);
-        setLoading(false);
-      });
-  }, [search, area, initialCategory, timeFilter, supportType]);
+    let timer: number | undefined;
+    if (query !== results.query) {
+      const searchChanged = new URLSearchParams(query).get("search") !==
+        new URLSearchParams(results.query).get("search");
+      timer = window.setTimeout(() => { void loadPage(query, 0); }, searchChanged ? 300 : 0);
+    }
+    return () => {
+      window.clearTimeout(timer);
+      requestRef.current?.abort();
+      requestRef.current = null;
+    };
+  }, [loadPage, query, results.query]);
+
+  const events = results.page?.items ?? [];
+  const error = lastError?.query === query ? lastError : null;
+  const pending = pendingPage?.query === query ? pendingPage : null;
+  const isRefreshing = !error && (query !== results.query || pending?.skip === 0);
+  const isLoadingMore = Boolean(pending?.skip);
+  const nextSkip = results.query === query ? results.page?.nextSkip : null;
 
   const hasActiveFilters =
-    search.trim() !== "" || area !== "Tất cả khu vực" || supportType !== "all" || timeFilter !== "all";
+    search.trim() !== "" || area !== ALL_EVENT_AREAS || category !== "all" ||
+    supportType !== "all" || timeFilter !== "all";
 
   return (
     <div className="max-w-[1240px] mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
@@ -136,16 +224,7 @@ function EventsContent() {
           {/* Area */}
           <div className="space-y-2">
             <label className="text-xs font-bold text-[#1C2B24] block">Khu vực / Địa bàn</label>
-            <FilterSelect
-              value={area}
-              onChange={setArea}
-              disabled={areasLoading}
-              ariaLabel="Khu vực / Địa bàn"
-              options={[
-                { value: "Tất cả khu vực", label: "Tất cả khu vực" },
-                ...areas.map((a) => ({ value: a, label: a })),
-              ]}
-            />
+            <AreaFilter areas={initialAreas} value={area} onChange={setArea} />
           </div>
 
           {/* Support Type */}
@@ -178,9 +257,20 @@ function EventsContent() {
         </aside>
 
         {/* Events Grid (Right 9 cols) */}
-        <div className="lg:col-span-9 space-y-6">
-          {loading ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div className="lg:col-span-9 space-y-6" aria-busy={isRefreshing || isLoadingMore}>
+          {error && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E5E7E0] bg-white p-4 text-sm text-[#5F6F66]" role="status">
+              <p>{error.skip > 0 ? "Chưa thể tải thêm chiến dịch." : "Chưa thể tải danh sách chiến dịch."}</p>
+              <Button type="button" variant="outline" size="sm" onClick={() => loadPage(query, error.skip)}>
+                Thử lại
+              </Button>
+            </div>
+          )}
+          {isRefreshing && events.length > 0 && (
+            <p className="text-xs text-[#5F6F66]" role="status">Đang cập nhật kết quả…</p>
+          )}
+          {isRefreshing && events.length === 0 ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6" aria-label="Đang tải chiến dịch">
               {[1, 2, 3, 4, 5, 6].map((i) => (
                 <div
                   key={i}
@@ -188,7 +278,7 @@ function EventsContent() {
                 />
               ))}
             </div>
-          ) : events.length === 0 ? (
+          ) : events.length === 0 && !error ? (
             <div className="bg-white p-16 text-center rounded-3xl border border-[#E5E7E0] space-y-3">
               <p className="font-bold text-base text-[#1C2B24]">Không tìm thấy chiến dịch phù hợp</p>
               <p className="text-xs text-[#5F6F66]">
@@ -198,15 +288,11 @@ function EventsContent() {
                 Xóa tất cả bộ lọc
               </Button>
             </div>
-          ) : (
+          ) : events.length > 0 && (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-              {events.map((evt) => {
-                const primaryNeed = evt.donationNeeds[0];
-                const neededVolunteers = Math.max(
-                  0,
-                  evt.totalRequiredVolunteers - evt.totalApprovedVolunteers
-                );
-                const pledgedPct = primaryNeed
+              {events.map((evt, index) => {
+                const { primaryNeed, neededVolunteers } = evt;
+                const pledgedPct = primaryNeed && primaryNeed.targetQuantity > 0
                   ? Math.min(
                       100,
                       Math.round(
@@ -219,13 +305,16 @@ function EventsContent() {
                   <Link
                     key={evt.id}
                     href={`/events/${evt.id}`}
-                    className="group relative rounded-3xl overflow-hidden aspect-[3/4] shadow-md hover:shadow-xl transition-all duration-300 flex flex-col justify-between p-5 cursor-pointer border border-[#E5E7E0]/40"
+                    className="group relative rounded-3xl overflow-hidden aspect-[3/4] bg-[#1F4D36] shadow-md hover:shadow-xl transition-all duration-300 flex flex-col justify-between p-5 cursor-pointer border border-[#E5E7E0]/40"
                   >
                     {/* Full cover image */}
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={evt.imageUrl || DEFAULT_EVENT_IMAGE}
                       alt={evt.title}
+                      loading={index === 0 ? "eager" : "lazy"}
+                      fetchPriority={index === 0 ? "high" : "auto"}
+                      decoding="async"
                       onError={(e) => {
                         const img = e.currentTarget;
                         if (img.src !== DEFAULT_EVENT_IMAGE) {
@@ -277,7 +366,7 @@ function EventsContent() {
                       <div className="pt-2 border-t border-white/15 flex items-center justify-between text-xs">
                         <div className="flex items-center gap-1 text-white/70">
                           <Calendar className="w-3.5 h-3.5" />
-                          <span>{new Date(evt.startDate).toLocaleDateString("vi-VN")}</span>
+                          <span>{campaignDate.format(new Date(evt.startDate))}</span>
                         </div>
 
                         <div className="font-extrabold text-[#F28C1B] flex items-center gap-1">
@@ -289,6 +378,19 @@ function EventsContent() {
                   </Link>
                 );
               })}
+            </div>
+          )}
+          {nextSkip != null && !error && (
+            <div className="flex justify-center">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={isRefreshing || isLoadingMore}
+                onClick={() => loadPage(query, nextSkip)}
+                className="disabled:pointer-events-none disabled:opacity-50"
+              >
+                {isLoadingMore ? "Đang tải…" : "Tải thêm"}
+              </Button>
             </div>
           )}
         </div>
@@ -327,16 +429,7 @@ function EventsContent() {
 
               <div className="space-y-1.5">
                 <label className="text-xs font-bold text-[#1C2B24] block">Khu vực / Địa bàn</label>
-                <FilterSelect
-                  value={area}
-                  onChange={setArea}
-                  disabled={areasLoading}
-                  ariaLabel="Khu vực / Địa bàn"
-                  options={[
-                    { value: "Tất cả khu vực", label: "Tất cả khu vực" },
-                    ...areas.map((a) => ({ value: a, label: a })),
-                  ]}
-                />
+                <AreaFilter areas={initialAreas} value={area} onChange={setArea} />
               </div>
 
               <div className="space-y-1.5">
@@ -386,19 +479,5 @@ function EventsContent() {
         </div>
       )}
     </div>
-  );
-}
-
-export default function EventsDiscoveryPage() {
-  return (
-    <Suspense
-      fallback={
-        <div className="max-w-[1240px] mx-auto px-4 py-20 text-center text-sm font-semibold text-[#5F6F66]">
-          Đang tải danh sách chiến dịch...
-        </div>
-      }
-    >
-      <EventsContent />
-    </Suspense>
   );
 }
