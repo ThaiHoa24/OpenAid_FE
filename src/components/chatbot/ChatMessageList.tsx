@@ -29,6 +29,10 @@ export function ChatMessageList({
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const bottomAnchorRef = useRef<HTMLDivElement>(null);
   const isNearBottomRef = useRef(true);
+  const prevConversationIdRef = useRef<string | null>(null);
+  const wasSwitchingRef = useRef(isSwitching);
+  const prevMessageCountRef = useRef(messages.length);
+  const prevIsTypingRef = useRef(isTyping);
   const [showScrollToBottom, setShowScrollToBottom] = useState(false);
 
   const checkScrollPosition = useCallback(() => {
@@ -41,28 +45,53 @@ export function ChatMessageList({
   }, []);
 
   const scrollToBottom = useCallback((behavior: ScrollBehavior = "smooth") => {
-    bottomAnchorRef.current?.scrollIntoView({ behavior, block: "end" });
+    const el = scrollContainerRef.current;
+    if (el) {
+      if (behavior === "auto" || behavior === "instant") {
+        el.scrollTop = el.scrollHeight;
+      } else {
+        el.scrollTo({ top: el.scrollHeight, behavior });
+      }
+    } else {
+      bottomAnchorRef.current?.scrollIntoView({ behavior, block: "end" });
+    }
     isNearBottomRef.current = true;
     setShowScrollToBottom(false);
   }, []);
 
-  // Jump cleanly to bottom when switching conversations
+  // Scroll to bottom when opening/switching conversations or receiving new messages
   useEffect(() => {
-    isNearBottomRef.current = true;
-    const raf = requestAnimationFrame(() => {
-      scrollToBottom("auto");
-    });
-    return () => cancelAnimationFrame(raf);
-  }, [conversationId, scrollToBottom]);
+    const conversationChanged = prevConversationIdRef.current !== conversationId;
+    const finishedSwitching = wasSwitchingRef.current && !isSwitching;
+    const contentChanged =
+      prevMessageCountRef.current !== messages.length ||
+      prevIsTypingRef.current !== isTyping;
 
-  // Smart auto-scroll on new messages / typing only if user is near bottom
-  useEffect(() => {
-    if (!isNearBottomRef.current) return;
-    const raf = requestAnimationFrame(() => {
-      scrollToBottom("smooth");
-    });
-    return () => cancelAnimationFrame(raf);
-  }, [messages.length, isTyping, scrollToBottom]);
+    prevConversationIdRef.current = conversationId;
+    wasSwitchingRef.current = isSwitching;
+    prevMessageCountRef.current = messages.length;
+    prevIsTypingRef.current = isTyping;
+
+    if (isSwitching) {
+      isNearBottomRef.current = true;
+      return;
+    }
+
+    if (conversationChanged || finishedSwitching) {
+      scrollToBottom("auto");
+      const raf = requestAnimationFrame(() => {
+        scrollToBottom("auto");
+      });
+      return () => cancelAnimationFrame(raf);
+    }
+
+    if (contentChanged && isNearBottomRef.current) {
+      const raf = requestAnimationFrame(() => {
+        scrollToBottom("smooth");
+      });
+      return () => cancelAnimationFrame(raf);
+    }
+  }, [conversationId, isSwitching, messages.length, isTyping, scrollToBottom]);
 
   return (
     <div className="relative flex-1 min-h-0 flex flex-col">
@@ -110,7 +139,7 @@ export function ChatMessageList({
       </div>
 
       {/* Scroll to bottom button */}
-      {showScrollToBottom && (
+      {!isSwitching && showScrollToBottom && (
         <button
           type="button"
           onClick={() => scrollToBottom("smooth")}
