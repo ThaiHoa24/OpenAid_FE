@@ -9,7 +9,7 @@ import { donationService, type EnrichedDonation } from "@/services/donationServi
 import { eventService, type EnrichedEvent } from "@/services/eventService";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import {
-  Package, Check, Copy, ExternalLink, X,
+  Package, Check, Copy, X,
   CheckCircle2, XCircle, Clock, Filter, AlertCircle, Loader2, ArrowRight,
   RotateCcw, Trash2
 } from "lucide-react";
@@ -218,10 +218,9 @@ export default function MyDonationsPage() {
               <div className="md:border-l md:pl-6 border-slate-100 flex flex-wrap md:flex-col items-center md:items-end justify-center gap-2 shrink-0">
                 <Link
                   href={`/track/${d.trackingId}`}
-                  target="_blank"
                   className="px-3 py-1.5 rounded-lg bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 text-xs font-semibold transition-colors flex items-center gap-1 cursor-pointer"
                 >
-                  <ExternalLink className="w-3.5 h-3.5" />
+                  <ArrowRight className="w-3.5 h-3.5" />
                   {t("myDonations.trackJourneyBtn")}
                 </Link>
 
