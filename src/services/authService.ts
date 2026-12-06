@@ -2,6 +2,7 @@ import { STORAGE_KEYS } from "@/constants";
 import type { Organization, OrganizationMember, OrganizationRole, User } from "@/types";
 import apiClient from "@/lib/api/axiosClient";
 import { tokenStorage } from "@/lib/api/tokenStorage";
+import { clearChatbotCache } from "@/lib/chatbotCache";
 
 export interface UserMembershipDetail {
   membership: OrganizationMember;
@@ -37,12 +38,28 @@ function mapBeUserToFe(beUser: any): User {
   };
 }
 
+function readJwtClaims(token: string): { sub?: string; exp?: number } | null {
+  try {
+    const payload = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    return JSON.parse(atob(payload));
+  } catch {
+    return null;
+  }
+}
+
 export const authService = {
   getSessionContext(): SessionContext | null {
     if (typeof window === "undefined") return null;
     try {
       const token = tokenStorage.get();
-      if (!token) {
+      const claims = token ? readJwtClaims(token) : null;
+      const expired = typeof claims?.exp === "number" && claims.exp * 1000 <= Date.now();
+      if (expired) {
+        clearChatbotCache();
+        tokenStorage.clear();
+        queueMicrotask(() => window.dispatchEvent(new Event("openaid-auth-changed")));
+      }
+      if (!token || expired) {
         // Avoid stale/zombie user session when JWT token is missing or cleared after 401
         if (window.localStorage.getItem("currentUser") || window.localStorage.getItem(STORAGE_KEYS.SESSION)) {
           window.localStorage.removeItem(STORAGE_KEYS.SESSION);
@@ -56,7 +73,12 @@ export const authService = {
       if (!rawUser) return null;
 
       let user: User | null = JSON.parse(rawUser);
-      if (!user || user.status === "DISABLED" || user.isActive === false) {
+      if (
+        !user ||
+        (claims?.sub && claims.sub !== user.id) ||
+        user.status === "DISABLED" ||
+        user.isActive === false
+      ) {
         return null;
       }
 
@@ -353,6 +375,7 @@ export const authService = {
   },
 
   logout(): void {
+    clearChatbotCache();
     // 1. Gửi request báo backend vô hiệu hóa token (nếu backend có hỗ trợ)
     try {
       apiClient.post("/auth/logout").catch(() => {

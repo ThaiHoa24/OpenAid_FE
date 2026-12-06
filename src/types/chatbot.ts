@@ -45,11 +45,24 @@ export interface ChatMessage {
   campaigns?: CampaignRecommendation[];
 }
 
-export interface ChatConversation {
+export interface ChatConversationMetadata {
   id: string;
   title: string;
-  timeGroup: ChatTimeGroup;
   updatedAt: string;
+}
+
+export interface ChatHistoryPage {
+  items: ChatConversationMetadata[];
+  hasMore: boolean;
+  nextSkip: number | null;
+}
+
+export interface ChatConversationSummary extends ChatConversationMetadata {
+  timeGroup: ChatTimeGroup;
+  messagesLoaded: boolean;
+}
+
+export interface ChatConversation extends ChatConversationSummary {
   messages: ChatMessage[];
 }
 

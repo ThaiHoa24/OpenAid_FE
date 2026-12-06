@@ -1,67 +1,35 @@
-"use client";
-
-import React, { useEffect, useState } from "react";
+import { Suspense } from "react";
 import { Hero } from "@/components/sections/Hero";
 import { HomeFeatures } from "@/components/sections/HomeFeatures";
 import { FeaturedEvents } from "@/components/sections/FeaturedEvents";
 import { HowItWorks } from "@/components/sections/HowItWorks";
 import { SmoothScroll } from "@/components/animation/SmoothScroll";
-import { eventService, type EnrichedEvent } from "@/services/eventService";
+import type { HomeCampaign } from "@/lib/api/homeCampaigns";
 
-export default function HomePage() {
-  const [campaigns, setCampaigns] = useState<EnrichedEvent[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+interface HomePageProps {
+  campaigns: Promise<HomeCampaign[] | null>;
+}
 
-  // Tải danh sách chiến dịch 1 lần duy nhất cho toàn bộ trang chủ
-  useEffect(() => {
-    let isMounted = true;
+async function HomeHero({ campaigns }: HomePageProps) {
+  return <Hero campaigns={(await campaigns) ?? []} />;
+}
 
-    async function fetchHomeCampaigns() {
-      try {
-        const res = await eventService.getAll({ status: "PUBLISHED" });
-        if (!isMounted) return;
+async function HomeFeaturedEvents({ campaigns }: HomePageProps) {
+  const events = await campaigns;
+  return <FeaturedEvents campaigns={events ?? []} hasError={events === null} />;
+}
 
-        if (Array.isArray(res)) {
-          // Lấy TẤT CẢ chiến dịch PUBLISHED hợp lệ (không lọc theo endDate)
-          const finalCampaigns = res.filter((e) => e.id && e.title && e.status === "PUBLISHED");
-          setCampaigns(finalCampaigns);
-        } else {
-          setCampaigns([]);
-        }
-      } catch (err) {
-        console.error("Lỗi khi tải chiến dịch trang chủ:", err);
-        if (isMounted) {
-          setCampaigns([]);
-        }
-      } finally {
-        if (isMounted) {
-          setIsLoading(false);
-        }
-      }
-    }
-
-    fetchHomeCampaigns();
-
-    return () => {
-      isMounted = false;
-    };
-  }, []);
-
+export default function HomePage({ campaigns }: HomePageProps) {
   return (
     <div className="overflow-x-clip relative">
-      {/* Hiệu ứng Lenis Smooth Scrolling mượt mà */}
       <SmoothScroll />
-
-      {/* Section 1: Hero Banner toàn màn hình với dynamic slideshow từ API */}
-      <Hero campaigns={campaigns} isLoading={isLoading} />
-
-      {/* Section 2: Bạn có thể làm gì với OpenAid? (Nền xanh mint #DAF1DE) */}
+      <Suspense fallback={<Hero isPlaceholder />}>
+        <HomeHero campaigns={campaigns} />
+      </Suspense>
       <HomeFeatures />
-
-      {/* Section 3: Chiến dịch đang diễn ra (Nền #F8FBF8) */}
-      <FeaturedEvents campaigns={campaigns} isLoading={isLoading} />
-
-      {/* Section 4: OpenAid hoạt động như thế nào? (Nền xanh mint nhạt #EDF8EF) */}
+      <Suspense fallback={<FeaturedEvents campaigns={[]} isLoading />}>
+        <HomeFeaturedEvents campaigns={campaigns} />
+      </Suspense>
       <HowItWorks />
     </div>
   );

@@ -12,12 +12,12 @@ import {
   ChevronRight,
   Sparkles,
 } from "lucide-react";
-import type { EnrichedEvent } from "@/services/eventService";
+import type { HomeCampaign } from "@/lib/api/homeCampaigns";
 import { getCategoryLabel } from "@/lib/constants";
 
 interface HeroProps {
-  campaigns?: EnrichedEvent[];
-  isLoading?: boolean;
+  campaigns?: HomeCampaign[];
+  isPlaceholder?: boolean;
 }
 
 interface SlideItem {
@@ -60,7 +60,7 @@ function formatDate(dateStr?: string): string {
   }
 }
 
-export function Hero({ campaigns = [], isLoading = false }: HeroProps) {
+export function Hero({ campaigns, isPlaceholder = false }: HeroProps) {
   // Chuẩn bị danh sách slide (tất cả chiến dịch PUBLISHED, hoặc slide mặc định)
   const slides: SlideItem[] = useMemo(() => {
     if (!campaigns || campaigns.length === 0) {
@@ -71,10 +71,10 @@ export function Hero({ campaigns = [], isLoading = false }: HeroProps) {
       id: evt.id,
       title: evt.title,
       description: evt.description || "Chung tay tiếp ứng hiện vật và nguồn lực cho chiến dịch thiện nguyện vì cộng đồng.",
-      location: evt.location || evt.area || "",
+      location: evt.location,
       startDate: evt.startDate,
-      endDate: evt.endDate,
-      category: getCategoryLabel(evt.category),
+      endDate: evt.endDate || evt.startDate,
+      category: getCategoryLabel(evt.category || "disaster_relief"),
       imageUrl: evt.imageUrl || FALLBACK_BG,
       isDefault: false,
     }));
@@ -82,6 +82,7 @@ export function Hero({ campaigns = [], isLoading = false }: HeroProps) {
 
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isTabVisible, setIsTabVisible] = useState(true);
+  const [loadedSlides, setLoadedSlides] = useState<Set<string>>(() => new Set());
 
   // Đồng bộ trạng thái hiển thị tab để tự động chạy lại ngay khi người dùng quay về tab/ứng dụng
   useEffect(() => {
@@ -126,26 +127,11 @@ export function Hero({ campaigns = [], isLoading = false }: HeroProps) {
   const currentSlide = slides[currentIndex] || DEFAULT_SLIDE;
   const isDefault = currentSlide.isDefault;
 
-  // Trạng thái đang tải dữ liệu ban đầu
-  if (isLoading) {
-    return (
-      <section className="relative w-full overflow-hidden h-[100svh] min-h-[100svh] bg-[#0A2317] flex items-center pt-20 sm:pt-24">
-        <div className="max-w-[1240px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-16 animate-pulse space-y-6">
-          <div className="w-48 h-6 bg-white/10 rounded-full" />
-          <div className="w-3/4 max-w-xl h-12 bg-white/10 rounded-2xl" />
-          <div className="w-full max-w-lg h-20 bg-white/10 rounded-2xl" />
-          <div className="flex gap-4 pt-4">
-            <div className="w-40 h-12 bg-white/10 rounded-full" />
-            <div className="w-40 h-12 bg-white/10 rounded-full" />
-          </div>
-        </div>
-      </section>
-    );
-  }
+  const nextIndex = (currentIndex + 1) % slides.length;
 
   return (
     <section
-      className="relative w-full overflow-hidden h-[100svh] min-h-[100svh] flex items-center pt-20 sm:pt-24"
+      className="relative w-full overflow-hidden h-[100svh] min-h-[100svh] bg-[#0A2317] flex items-center pt-20 sm:pt-24"
       aria-roledescription="carousel"
       aria-label="Chiến dịch thiện nguyện nổi bật"
     >
@@ -153,6 +139,9 @@ export function Hero({ campaigns = [], isLoading = false }: HeroProps) {
       <div className="absolute inset-0 w-full h-full">
         {slides.map((slide, idx) => {
           const isActive = idx === currentIndex;
+          const isNext = idx === nextIndex && loadedSlides.has(currentSlide.id);
+          if (!isActive && !isNext && !loadedSlides.has(slide.id)) return null;
+
           return (
             <div
               key={slide.id || idx}
@@ -165,11 +154,19 @@ export function Hero({ campaigns = [], isLoading = false }: HeroProps) {
               <img
                 src={slide.imageUrl || FALLBACK_BG}
                 alt={slide.title}
+                fetchPriority={isActive && !isPlaceholder ? "high" : "low"}
+                onLoad={() => {
+                  setLoadedSlides((previous) =>
+                    previous.has(slide.id) ? previous : new Set(previous).add(slide.id)
+                  );
+                }}
                 className={`w-full h-full object-cover object-center transition-transform duration-[6000ms] ease-out motion-reduce:transform-none ${
                   isActive ? "scale-105" : "scale-100"
                 }`}
-                onError={(e) => {
-                  (e.target as HTMLImageElement).src = FALLBACK_BG;
+                onError={({ currentTarget }) => {
+                  if (currentTarget.getAttribute("src") !== FALLBACK_BG) {
+                    currentTarget.src = FALLBACK_BG;
+                  }
                 }}
               />
             </div>

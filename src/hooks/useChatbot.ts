@@ -2,16 +2,25 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
-import { useAuth } from "@/hooks/useAuth";
+import {
+  getChatbotCacheGeneration,
+  readChatHistory,
+  readChatMessages,
+  removeChatMessages,
+  writeChatHistory,
+  writeChatMessages,
+} from "@/lib/chatbotCache";
 import {
   aiService,
   type AiHistoryItem,
-  type ApiChatConversation,
   type ApiChatMessage,
 } from "@/services/aiService";
 import type {
   ChatConversation,
+  ChatConversationMetadata,
+  ChatConversationSummary,
   ChatFeedback,
+  ChatHistoryPage,
   ChatMessage,
   ChatTimeGroup,
 } from "@/types/chatbot";
@@ -89,19 +98,29 @@ function mapApiMessage(m: ApiChatMessage): ChatMessage {
   };
 }
 
-function mapApiConversation(conv: ApiChatConversation): ChatConversation {
-  const id = typeof conv.id === "string" && conv.id.trim().length > 0
-    ? conv.id.trim()
-    : createLocalId("conv");
-  return {
-    id,
-    title: conv.title,
-    timeGroup: computeTimeGroup(conv.updatedAt),
-    updatedAt: formatTimeFromIso(conv.updatedAt),
-    messages: Array.isArray(conv.messages)
-      ? conv.messages.map(mapApiMessage)
-      : [],
-  };
+function asSummary({ id, title, updatedAt }: ChatConversationMetadata, messagesLoaded = false): ChatConversationSummary {
+  return { id, title, updatedAt, timeGroup: computeTimeGroup(updatedAt), messagesLoaded };
+}
+
+function readGuestConversations(): ChatConversation[] {
+  try {
+    const raw = sessionStorage.getItem(GUEST_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) as ChatConversation[] : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed.map((conv) => ({
+      ...conv,
+      id: (typeof conv.id === "string" && conv.id.trim()) || createLocalId("conv"),
+      messagesLoaded: true,
+      messages: Array.isArray(conv.messages)
+        ? conv.messages.map((message) => ({
+            ...message,
+            id: (typeof message.id === "string" && message.id.trim()) || createLocalId("msg-" + message.role),
+          }))
+        : [],
+    }));
+  } catch {
+    return [];
+  }
 }
 
 function getErrorMessage(err: unknown): string {
@@ -111,210 +130,330 @@ function getErrorMessage(err: unknown): string {
   return "Không thể kết nối với trợ lý AI lúc này. Vui lòng thử lại sau.";
 }
 
-export function useChatbot() {
-  const { user, isLoading: isAuthLoading } = useAuth();
-  const isAuthenticated = Boolean(user?.id);
+interface HistoryEdit {
+  id: string;
+  changes?: Partial<ChatConversationMetadata>;
+  promotion?: ChatConversationMetadata;
+}
 
-  const [conversations, setConversations] = useState<ChatConversation[]>([]);
-  const [activeConversationId, setActiveConversationId] = useState<
-    string | null
-  >(null);
+function editHistoryPage(page: ChatHistoryPage | null, edit: HistoryEdit, allowInsert: boolean) {
+  const items = page?.items ?? [];
+  const existing = items.find(({ id }) => id === edit.id);
+  let nextItems: ChatConversationMetadata[];
+  if (edit.promotion && (allowInsert || existing)) {
+    nextItems = [edit.promotion, ...items.filter(({ id }) => id !== edit.id)];
+  } else if (existing && edit.changes) {
+    nextItems = items.map((item) => item.id === edit.id ? { ...item, ...edit.changes } : item);
+  } else if (existing) {
+    nextItems = items.filter(({ id }) => id !== edit.id);
+  } else {
+    return page;
+  }
+  const nextSkip = page?.nextSkip ?? null;
+  return {
+    items: nextItems,
+    hasMore: page?.hasMore ?? false,
+    nextSkip: nextSkip === null ? null : nextSkip + nextItems.length - items.length,
+  };
+}
+
+interface PendingHistoryPage {
+  controller: AbortController;
+  edits: HistoryEdit[];
+  skip: number;
+  loadNextPage: boolean;
+}
+
+interface HistoryError {
+  query: string;
+  message: string;
+  skip: number;
+}
+
+export function useChatbot(userId: string | null, isAuthLoading: boolean) {
+  const isAuthenticated = userId !== null;
+  const [cacheGeneration] = useState(getChatbotCacheGeneration);
+  const [initialHistory] = useState(() => userId ? readChatHistory(userId) : null);
+  const [history, setHistory] = useState(initialHistory);
+  const [searchHistory, setSearchHistory] = useState<{ query: string; page: ChatHistoryPage } | null>(null);
+  const [historyError, setHistoryError] = useState<HistoryError | null>(null);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [serverQuery, setServerQuery] = useState("");
+  const [conversations, setConversations] = useState<ChatConversation[]>(() =>
+    userId || isAuthLoading ? [] : readGuestConversations()
+  );
+  const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [isTyping, setIsTyping] = useState(false);
   const [isSwitching, setIsSwitching] = useState(false);
-  const [isGuestHydrated, setIsGuestHydrated] = useState(false);
+  const [detailError, setDetailError] = useState("");
 
-  const abortControllerRef = useRef<AbortController | null>(null);
-  const switchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const generationRequestRef = useRef<AbortController | null>(null);
+  const detailRequestRef = useRef<AbortController | null>(null);
+  const listRequestRef = useRef<PendingHistoryPage | null>(null);
 
-  // Sync conversations when auth state changes (DB for logged-in user, sessionStorage for guest)
-  useEffect(() => {
-    if (isAuthLoading) return;
+  const fetchHistory = useCallback(async function fetchPage(query: string, skip: number) {
+    if (!userId || listRequestRef.current) return;
 
-    let cancelled = false;
-    setActiveConversationId(null);
+    const request: PendingHistoryPage = {
+      controller: new AbortController(),
+      edits: [],
+      skip,
+      loadNextPage: false,
+    };
+    listRequestRef.current = request;
+    const { signal } = request.controller;
+    let nextSkip: number | null = null;
 
-    if (isAuthenticated) {
-      setIsGuestHydrated(false);
-      aiService
-        .listConversations()
-        .then((list) => {
-          if (!cancelled) {
-            setConversations(list.map(mapApiConversation));
-          }
-        })
-        .catch(() => {
-          if (!cancelled) {
-            setConversations([]);
-          }
-        });
-    } else {
-      try {
-        const raw = sessionStorage.getItem(GUEST_STORAGE_KEY);
-        if (raw) {
-          const parsed = JSON.parse(raw) as ChatConversation[];
-          if (Array.isArray(parsed)) {
-            setConversations(
-              parsed.map((conv) => ({
-                ...conv,
-                id:
-                  typeof conv.id === "string" && conv.id.trim().length > 0
-                    ? conv.id.trim()
-                    : createLocalId("conv"),
-                messages: Array.isArray(conv.messages)
-                  ? conv.messages.map((m) => ({
-                      ...m,
-                      id:
-                        typeof m.id === "string" && m.id.trim().length > 0
-                          ? m.id.trim()
-                          : createLocalId(`msg-${m.role}`),
-                    }))
-                  : [],
-              }))
-            );
-          } else {
-            setConversations([]);
-          }
-        } else {
-          setConversations([]);
+    try {
+      const page = await aiService.listConversations(userId, skip, query, signal);
+      if (signal.aborted) return;
+
+      function mergePage(previous: ChatHistoryPage | null): ChatHistoryPage {
+        const items = skip > 0
+          ? [...new Map([...(previous?.items ?? []), ...page.items].map((item) => [item.id, item])).values()]
+          : page.items;
+        return request.edits.reduce<ChatHistoryPage>(
+          (merged, edit) => editHistoryPage(merged, edit, !query) ?? merged,
+          { ...page, items },
+        );
+      }
+
+      if (query) {
+        setSearchHistory((previous) => ({
+          query,
+          page: mergePage(previous?.query === query ? previous.page : null),
+        }));
+      } else {
+        setHistory(mergePage);
+      }
+      if (request.loadNextPage) nextSkip = mergePage(null).nextSkip;
+      setHistoryError(null);
+    } catch (error) {
+      if (!signal.aborted && !axios.isCancel(error)) {
+        setHistoryError({ query, message: getErrorMessage(error), skip });
+      }
+    } finally {
+      if (listRequestRef.current === request) {
+        listRequestRef.current = null;
+        if (nextSkip !== null && nextSkip > 0) {
+          void fetchPage(query, nextSkip);
+        } else if (skip > 0 || request.loadNextPage) {
+          setIsLoadingMore(false);
         }
-      } catch {
-        setConversations([]);
-      } finally {
-        setIsGuestHydrated(true);
       }
     }
+  }, [userId]);
 
-    return () => {
-      cancelled = true;
-    };
-  }, [isAuthenticated, user?.id, isAuthLoading]);
-
-  // Persist guest conversations in sessionStorage
+  const query = searchQuery.trim().slice(0, 200);
   useEffect(() => {
-    if (isAuthenticated || !isGuestHydrated) return;
+    if (!isAuthenticated) return;
+    const timer = window.setTimeout(() => setServerQuery(query), query ? 250 : 0);
+    return () => window.clearTimeout(timer);
+  }, [isAuthenticated, query]);
+
+  useEffect(() => {
+    let active = true;
+    queueMicrotask(() => {
+      if (active) void fetchHistory(serverQuery, 0);
+    });
+    return () => {
+      active = false;
+      listRequestRef.current?.controller.abort();
+      listRequestRef.current = null;
+    };
+  }, [fetchHistory, serverQuery]);
+
+  useEffect(() => {
+    if (userId && history && history !== initialHistory) {
+      writeChatHistory(userId, history, cacheGeneration);
+    }
+  }, [userId, history, initialHistory, cacheGeneration]);
+
+  useEffect(() => {
+    if (isAuthenticated || isAuthLoading) return;
     try {
       sessionStorage.setItem(GUEST_STORAGE_KEY, JSON.stringify(conversations));
     } catch {
-      // Ignore storage write errors
+      // Storage may be disabled.
     }
-  }, [conversations, isAuthenticated, isGuestHydrated]);
+  }, [conversations, isAuthenticated, isAuthLoading]);
 
-  // Cleanup on unmount
-  useEffect(() => {
-    return () => {
-      abortControllerRef.current?.abort();
-      if (switchTimerRef.current) clearTimeout(switchTimerRef.current);
-    };
+  useEffect(() => () => {
+    generationRequestRef.current?.abort();
+    detailRequestRef.current?.abort();
   }, []);
 
-  // Listen for auth changes (login/logout) to refresh conversations
-  useEffect(() => {
-    const handleAuthChange = () => {
-      // Use the latest isAuthenticated from useAuth context
-      // We need to trigger a re-fetch by updating a dummy state or calling listConversations
-      if (isAuthenticated) {
-        aiService
-          .listConversations()
-          .then((list) => {
-            setConversations(list.map(mapApiConversation));
-          })
-          .catch(() => {
-            setConversations([]);
-          });
-      }
-    };
-
-    window.addEventListener("openaid-auth-changed", handleAuthChange);
-    return () => window.removeEventListener("openaid-auth-changed", handleAuthChange);
-  }, [isAuthenticated]);
-
   const abortPendingRequest = useCallback(() => {
-    if (abortControllerRef.current) {
-      abortControllerRef.current.abort();
-      abortControllerRef.current = null;
-    }
+    generationRequestRef.current?.abort();
+    generationRequestRef.current = null;
     setIsTyping(false);
   }, []);
 
-  const activeConversation = useMemo(
-    () =>
-      activeConversationId
-        ? conversations.find((c) => c.id === activeConversationId) ?? null
-        : null,
-    [conversations, activeConversationId]
-  );
+  const abortDetail = useCallback(() => {
+    detailRequestRef.current?.abort();
+    detailRequestRef.current = null;
+    setIsSwitching(false);
+    setDetailError("");
+  }, []);
+
+  const activeConversation = conversations.find((conversation) => conversation.id === activeConversationId) ?? null;
+
+  useEffect(() => {
+    if (!userId || !activeConversation?.messagesLoaded || !isUuid(activeConversation.id) || isTyping) return;
+    writeChatMessages(userId, activeConversation.id, {
+      updatedAt: activeConversation.updatedAt,
+      messages: activeConversation.messages.filter((message) => isUuid(message.id)),
+    }, cacheGeneration);
+  }, [userId, activeConversation, isTyping, cacheGeneration]);
+
+  const visibleHistory = query
+    ? searchHistory?.query === query ? searchHistory.page : null
+    : history;
+  const visibleHistoryError = historyError?.query === query ? historyError : null;
 
   const filteredConversations = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return conversations;
-    return conversations.filter(
-      (conv) =>
-        conv.title.toLowerCase().includes(q) ||
-        conv.messages.some((m) => m.content.toLowerCase().includes(q))
-    );
-  }, [conversations, searchQuery]);
+    if (!isAuthenticated) {
+      const keyword = searchQuery.trim().toLowerCase();
+      return conversations.filter((conversation) =>
+        !keyword || conversation.title.toLowerCase().includes(keyword) ||
+        conversation.messages.some((message) => message.content.toLowerCase().includes(keyword))
+      ).map(({ id, title, updatedAt, timeGroup, messagesLoaded }) => ({
+        id, title, updatedAt, timeGroup, messagesLoaded,
+      }));
+    }
+
+    const loadedIds = new Set(conversations.filter((conv) => conv.messagesLoaded).map(({ id }) => id));
+    const localConversations = query ? [] : conversations
+      .filter(({ id }) => !isUuid(id))
+      .map((item) => asSummary(item, true));
+    return [
+      ...localConversations,
+      ...(visibleHistory?.items ?? []).map((item) => asSummary(item, loadedIds.has(item.id))),
+    ];
+  }, [conversations, isAuthenticated, query, searchQuery, visibleHistory]);
+
+  const changeSearchQuery = useCallback((value: string) => {
+    if (value.trim().slice(0, 200) !== query) {
+      setIsLoadingMore(false);
+    }
+    setSearchQuery(value);
+  }, [query]);
+
+  const loadMoreHistory = useCallback(() => {
+    const skip = visibleHistory?.nextSkip;
+    if (skip == null || query !== serverQuery) return;
+    const pending = listRequestRef.current;
+    if (pending) {
+      if (pending.skip === 0) {
+        pending.loadNextPage = true;
+        setIsLoadingMore(true);
+      }
+      return;
+    }
+    setIsLoadingMore(true);
+    void fetchHistory(query, skip);
+  }, [fetchHistory, query, serverQuery, visibleHistory?.nextSkip]);
+
+  const retryHistory = useCallback(() => {
+    if (!visibleHistoryError || query !== serverQuery || listRequestRef.current) return;
+    setHistoryError(null);
+    if (visibleHistoryError.skip > 0) setIsLoadingMore(true);
+    void fetchHistory(query, visibleHistoryError.skip);
+  }, [fetchHistory, query, serverQuery, visibleHistoryError]);
+
+  const editHistory = useCallback((edit: HistoryEdit) => {
+    listRequestRef.current?.edits.push(edit);
+    setHistory((page) => editHistoryPage(page, edit, true));
+    setSearchHistory((result) => {
+      if (!result) return result;
+      const page = editHistoryPage(result.page, edit, false);
+      return page ? { ...result, page } : result;
+    });
+  }, []);
 
   const createNewChat = useCallback(() => {
     abortPendingRequest();
+    abortDetail();
     setActiveConversationId(null);
-  }, [abortPendingRequest]);
+  }, [abortDetail, abortPendingRequest]);
 
-  const selectConversation = useCallback(
-    (id: string) => {
-      if (id === activeConversationId) return;
-      abortPendingRequest();
-      setIsSwitching(true);
-      setActiveConversationId(id);
+  const selectConversation = useCallback(async (id: string) => {
+    if (id === activeConversationId && !detailError) return;
+    abortPendingRequest();
+    abortDetail();
+    setActiveConversationId(id);
+    if (!userId || !isUuid(id)) return;
 
-      if (switchTimerRef.current) clearTimeout(switchTimerRef.current);
-      switchTimerRef.current = setTimeout(() => {
+    const existing = conversations.find((conversation) => conversation.id === id);
+    const summary = visibleHistory?.items.find((item) => item.id === id) ?? existing;
+    if (!summary) return;
+    if (existing?.messagesLoaded && existing.updatedAt === summary.updatedAt) return;
+
+    const cached = readChatMessages(userId, id);
+    const cachedMessages = cached?.updatedAt === summary.updatedAt ? cached.messages : null;
+    const { title, updatedAt } = summary;
+    const conversation = {
+      ...asSummary({ id, title, updatedAt }, cachedMessages !== null),
+      messages: cachedMessages ?? [],
+    };
+    setConversations((previous) => [
+      conversation,
+      ...previous.filter((item) => item.id !== id),
+    ]);
+    if (cachedMessages !== null) return;
+
+    const controller = new AbortController();
+    detailRequestRef.current = controller;
+    setIsSwitching(true);
+    try {
+      const result = await aiService.getConversation(userId, id, controller.signal);
+      if (controller.signal.aborted) return;
+      setConversations((previous) => previous.map((item) =>
+        item.id === id
+          ? { ...item, updatedAt: result.updatedAt, messagesLoaded: true, messages: result.messages.map(mapApiMessage) }
+          : item
+      ));
+    } catch (error) {
+      if (!controller.signal.aborted && !axios.isCancel(error)) {
+        setDetailError(getErrorMessage(error));
+      }
+    } finally {
+      if (detailRequestRef.current === controller) {
+        detailRequestRef.current = null;
         setIsSwitching(false);
-      }, 150);
-    },
-    [activeConversationId, abortPendingRequest]
-  );
-
-  const renameConversation = useCallback(
-    (id: string, nextTitle: string) => {
-      const trimmed = nextTitle.trim();
-      if (!trimmed) return;
-      setConversations((prev) =>
-        prev.map((conv) =>
-          conv.id === id ? { ...conv, title: trimmed } : conv
-        )
-      );
-
-      if (isAuthenticated && isUuid(id)) {
-        aiService.renameConversation(id, trimmed).catch(() => {
-          // Keep optimistic title; will re-sync on next load
-        });
       }
-    },
-    [isAuthenticated]
-  );
+    }
+  }, [abortDetail, abortPendingRequest, activeConversationId, conversations, detailError, userId, visibleHistory]);
 
-  const deleteConversation = useCallback(
-    (id: string) => {
-      if (activeConversationId === id) {
-        abortPendingRequest();
-        setActiveConversationId(null);
-      }
-      setConversations((prev) => prev.filter((conv) => conv.id !== id));
+  const renameConversation = useCallback((id: string, nextTitle: string) => {
+    const title = nextTitle.trim();
+    if (!title) return;
+    setConversations((previous) => previous.map((conv) => conv.id === id ? { ...conv, title } : conv));
+    if (!userId || !isUuid(id)) return;
 
-      if (isAuthenticated && isUuid(id)) {
-        aiService.deleteConversation(id).catch(() => {
-          // Ignore delete errors
-        });
-      }
-    },
-    [activeConversationId, abortPendingRequest, isAuthenticated]
-  );
+    editHistory({ id, changes: { title } });
+    aiService.renameConversation(id, title).catch(() => {
+      // Retain the optimistic title until the next history refresh.
+    });
+  }, [editHistory, userId]);
+
+  const deleteConversation = useCallback((id: string) => {
+    if (activeConversationId === id) createNewChat();
+    setConversations((previous) => previous.filter((conv) => conv.id !== id));
+    if (!userId || !isUuid(id)) return;
+
+    editHistory({ id });
+    removeChatMessages(userId, id);
+    aiService.deleteConversation(id).catch(() => {
+      // The next history refresh will include the conversation if deletion failed.
+    });
+  }, [activeConversationId, createNewChat, editHistory, userId]);
 
   const sendMessage = useCallback(
     async (rawText: string) => {
       const content = rawText.trim();
-      if (!content || isTyping) return;
+      if (!content || isTyping || isAuthLoading || generationRequestRef.current) return;
 
       const tempUserMsgId = createLocalId("msg-user");
       const optimisticUserMessage: ChatMessage = {
@@ -328,6 +467,8 @@ export function useChatbot() {
       const existingConv = activeConversationId
         ? conversations.find((c) => c.id === activeConversationId) ?? null
         : null;
+
+      if (existingConv && !existingConv.messagesLoaded) return;
 
       const isNewConversation = !existingConv;
       const tempConvId = existingConv ? existingConv.id : createLocalId("conv");
@@ -347,7 +488,8 @@ export function useChatbot() {
           id: tempConvId,
           title: makeConversationTitle(content),
           timeGroup: "today",
-          updatedAt: formatTimeFromIso(),
+          updatedAt: new Date().toISOString(),
+          messagesLoaded: true,
           messages: [optimisticUserMessage],
         };
         setConversations((prev) => [newConv, ...prev]);
@@ -359,7 +501,6 @@ export function useChatbot() {
               ? {
                   ...conv,
                   timeGroup: "today" as const,
-                  updatedAt: formatTimeFromIso(),
                   messages: [...conv.messages, optimisticUserMessage],
                 }
               : conv
@@ -372,7 +513,7 @@ export function useChatbot() {
       }
 
       const controller = new AbortController();
-      abortControllerRef.current = controller;
+      generationRequestRef.current = controller;
       setIsTyping(true);
 
       try {
@@ -387,11 +528,13 @@ export function useChatbot() {
             },
             controller.signal
           );
+          if (controller.signal.aborted) return;
 
           const realConvId = res.conversation.id;
           const realUserMsg = mapApiMessage(res.userMessage);
           const realAiMsg = mapApiMessage(res.assistantMessage);
 
+          editHistory({ id: realConvId, promotion: res.conversation });
           setConversations((prev) =>
             prev.map((conv) => {
               if (conv.id !== tempConvId) return conv;
@@ -403,7 +546,7 @@ export function useChatbot() {
                 id: realConvId,
                 title: res.conversation.title,
                 timeGroup: computeTimeGroup(res.conversation.updatedAt),
-                updatedAt: formatTimeFromIso(res.conversation.updatedAt),
+                updatedAt: res.conversation.updatedAt,
                 messages: [...nextMessages, realAiMsg],
               };
             })
@@ -418,6 +561,7 @@ export function useChatbot() {
             historyForGuest,
             controller.signal
           );
+          if (controller.signal.aborted) return;
 
           const aiMessage: ChatMessage = {
             id: createLocalId("msg-ai"),
@@ -437,7 +581,7 @@ export function useChatbot() {
               conv.id === tempConvId
                 ? {
                     ...conv,
-                    updatedAt: formatTimeFromIso(),
+                    updatedAt: new Date().toISOString(),
                     messages: [...conv.messages, aiMessage],
                   }
                 : conv
@@ -461,20 +605,19 @@ export function useChatbot() {
             conv.id === tempConvId
               ? {
                   ...conv,
-                  updatedAt: formatTimeFromIso(),
                   messages: [...conv.messages, errorMsg],
                 }
               : conv
           )
         );
       } finally {
-        if (abortControllerRef.current === controller) {
-          abortControllerRef.current = null;
+        if (generationRequestRef.current === controller) {
+          generationRequestRef.current = null;
+          setIsTyping(false);
         }
-        setIsTyping(false);
       }
     },
-    [activeConversationId, conversations, isAuthenticated, isTyping]
+    [activeConversationId, conversations, editHistory, isAuthenticated, isAuthLoading, isTyping]
   );
 
   const stopGenerating = useCallback(() => {
@@ -484,7 +627,7 @@ export function useChatbot() {
 
   const regenerateMessage = useCallback(
     async (messageId: string) => {
-      if (!activeConversationId || isTyping) return;
+      if (!activeConversationId || isTyping || generationRequestRef.current) return;
       const conv = conversations.find((c) => c.id === activeConversationId);
       if (!conv) return;
 
@@ -503,17 +646,8 @@ export function useChatbot() {
       const userPrompt = conv.messages[userIndex].content;
       const targetConvId = conv.id;
 
-      // Remove old assistant message while regenerating
-      setConversations((prev) =>
-        prev.map((c) =>
-          c.id === targetConvId
-            ? { ...c, messages: c.messages.filter((m) => m.id !== messageId) }
-            : c
-        )
-      );
-
       const controller = new AbortController();
-      abortControllerRef.current = controller;
+      generationRequestRef.current = controller;
       setIsTyping(true);
 
       try {
@@ -523,14 +657,21 @@ export function useChatbot() {
             isUuid(messageId) ? messageId : undefined,
             controller.signal
           );
+          if (controller.signal.aborted) return;
           const aiMessage = mapApiMessage(res.assistantMessage);
+          editHistory({ id: targetConvId, promotion: res.conversation });
           setConversations((prev) =>
             prev.map((c) =>
               c.id === targetConvId
                 ? {
                     ...c,
-                    updatedAt: formatTimeFromIso(),
-                    messages: [...c.messages, aiMessage],
+                    updatedAt: res.conversation.updatedAt,
+                    timeGroup: computeTimeGroup(res.conversation.updatedAt),
+                    messages: c.messages.some((message) => message.id === aiMessage.id)
+                      ? c.messages
+                          .filter((message) => message.id !== messageId || message.id === aiMessage.id)
+                          .map((message) => message.id === aiMessage.id ? aiMessage : message)
+                      : [...c.messages.filter((message) => message.id !== messageId), aiMessage],
                   }
                 : c
             )
@@ -549,6 +690,7 @@ export function useChatbot() {
             historyForGuest,
             controller.signal
           );
+          if (controller.signal.aborted) return;
           const aiMessage: ChatMessage = {
             id: createLocalId("msg-ai"),
             role: "assistant",
@@ -566,8 +708,8 @@ export function useChatbot() {
               c.id === targetConvId
                 ? {
                     ...c,
-                    updatedAt: formatTimeFromIso(),
-                    messages: [...c.messages, aiMessage],
+                    updatedAt: new Date().toISOString(),
+                    messages: [...c.messages.filter((message) => message.id !== messageId), aiMessage],
                   }
                 : c
             )
@@ -590,27 +732,29 @@ export function useChatbot() {
             c.id === targetConvId
               ? {
                   ...c,
-                  updatedAt: formatTimeFromIso(),
-                  messages: [...c.messages, errorMsg],
+                  messages: [
+                    ...c.messages.filter((message) => message.id !== messageId || message.status !== "error"),
+                    errorMsg,
+                  ],
                 }
               : c
           )
         );
       } finally {
-        if (abortControllerRef.current === controller) {
-          abortControllerRef.current = null;
+        if (generationRequestRef.current === controller) {
+          generationRequestRef.current = null;
+          setIsTyping(false);
         }
-        setIsTyping(false);
       }
     },
-    [activeConversationId, conversations, isAuthenticated, isTyping]
+    [activeConversationId, conversations, editHistory, isAuthenticated, isTyping]
   );
 
   const setFeedback = useCallback(
     (messageId: string, feedback: ChatFeedback) => {
-      if (!activeConversationId) return;
-
-      let nextFeedback: ChatFeedback = feedback;
+      const message = activeConversation?.messages.find((item) => item.id === messageId);
+      if (!message || !activeConversationId) return;
+      const nextFeedback = message.feedback === feedback ? null : feedback;
       setConversations((prev) =>
         prev.map((conv) => {
           if (conv.id !== activeConversationId) return conv;
@@ -618,7 +762,6 @@ export function useChatbot() {
             ...conv,
             messages: conv.messages.map((msg) => {
               if (msg.id !== messageId) return msg;
-              nextFeedback = msg.feedback === feedback ? null : feedback;
               return { ...msg, feedback: nextFeedback };
             }),
           };
@@ -631,7 +774,7 @@ export function useChatbot() {
         });
       }
     },
-    [activeConversationId, isAuthenticated]
+    [activeConversation, activeConversationId, isAuthenticated]
   );
 
   const triggerDemoErrorState = useCallback(() => {
@@ -653,7 +796,8 @@ export function useChatbot() {
           id: targetId,
           title: "Kiểm tra trạng thái lỗi",
           timeGroup: "today",
-          updatedAt: formatTimeFromIso(),
+          updatedAt: new Date().toISOString(),
+          messagesLoaded: true,
           messages: [
             {
               id: createLocalId("msg-user"),
@@ -680,14 +824,21 @@ export function useChatbot() {
   }, [activeConversationId, isTyping]);
 
   return {
-    conversations,
     filteredConversations,
     activeConversation,
     activeConversationId,
     searchQuery,
-    setSearchQuery,
+    setSearchQuery: changeSearchQuery,
+    isHistoryLoading: isAuthLoading || (isAuthenticated && !visibleHistory && !visibleHistoryError),
+    historyError: visibleHistoryError?.message,
+    retryHistory,
+    hasMoreHistory: visibleHistory?.hasMore ?? false,
+    isLoadingMore,
+    loadMoreHistory,
     isTyping,
     isSwitching,
+    detailError,
+    canSend: !isAuthLoading && (!activeConversation || activeConversation.messagesLoaded),
     createNewChat,
     selectConversation,
     renameConversation,

@@ -1,5 +1,6 @@
 import axios, { AxiosError, InternalAxiosRequestConfig } from "axios";
 import { STORAGE_KEYS } from "@/constants";
+import { clearChatbotCache } from "@/lib/chatbotCache";
 import { tokenStorage } from "./tokenStorage";
 
 export const API_BASE_URL =
@@ -40,6 +41,8 @@ apiClient.interceptors.response.use(
     return response.data;
   },
   (error: AxiosError<{ success?: boolean; message?: string | string[]; statusCode?: number }>) => {
+    if (axios.isCancel(error)) return Promise.reject(error);
+
     let errorMessage = "Đã có lỗi xảy ra. Vui lòng thử lại.";
 
     if (error.code === "ERR_NETWORK" || error.message?.includes("Network Error")) {
@@ -56,15 +59,22 @@ apiClient.interceptors.response.use(
     }
 
     // Auto-clear invalid token & stale session on 401 Unauthorized
-    if (error.response?.status === 401) {
-      const hadToken = Boolean(tokenStorage.get());
+    const currentToken = tokenStorage.get();
+    const requestAuthorization = error.config?.headers.get("Authorization");
+    if (
+      error.response?.status === 401 &&
+      (!currentToken || requestAuthorization === `Bearer ${currentToken}`)
+    ) {
+      const hadToken = Boolean(currentToken);
+      clearChatbotCache();
       tokenStorage.clear();
       if (typeof window !== "undefined") {
-        const hadStoredUser = Boolean(
-          window.localStorage.getItem("currentUser") ||
-            window.localStorage.getItem(STORAGE_KEYS.SESSION)
-        );
+        let hadStoredUser = false;
         try {
+          hadStoredUser = Boolean(
+            window.localStorage.getItem("currentUser") ||
+              window.localStorage.getItem(STORAGE_KEYS.SESSION)
+          );
           window.localStorage.removeItem(STORAGE_KEYS.SESSION);
           window.localStorage.removeItem("currentUser");
           window.localStorage.removeItem("currentMemberships");

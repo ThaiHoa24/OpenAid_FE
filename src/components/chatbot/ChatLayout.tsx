@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useRef, useState } from "react";
+import { useAuth } from "@/hooks/useAuth";
 import { useChatbot } from "@/hooks/useChatbot";
 import { ChatComposer } from "./ChatComposer";
 import { ChatHeader } from "./ChatHeader";
@@ -10,14 +11,29 @@ import { ChatWelcome } from "./ChatWelcome";
 import styles from "./chatbot.module.css";
 
 export function ChatLayout() {
+  const { user, isLoading } = useAuth();
+  const userId = isLoading ? null : user?.id ?? null;
+  const sessionKey = isLoading ? "loading" : userId ? `user:${userId}` : "guest";
+  return <ChatSession key={sessionKey} userId={userId} isAuthLoading={isLoading} />;
+}
+
+function ChatSession({ userId, isAuthLoading }: { userId: string | null; isAuthLoading: boolean }) {
   const {
     filteredConversations,
     activeConversation,
     activeConversationId,
     searchQuery,
     setSearchQuery,
+    isHistoryLoading,
+    historyError,
+    retryHistory,
+    hasMoreHistory,
+    isLoadingMore,
+    loadMoreHistory,
     isTyping,
     isSwitching,
+    detailError,
+    canSend,
     createNewChat,
     selectConversation,
     renameConversation,
@@ -27,7 +43,7 @@ export function ChatLayout() {
     regenerateMessage,
     setFeedback,
     triggerDemoErrorState,
-  } = useChatbot();
+  } = useChatbot(userId, isAuthLoading);
 
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
@@ -47,10 +63,10 @@ export function ChatLayout() {
 
   const handleSend = useCallback(() => {
     const trimmed = inputValue.trim();
-    if (!trimmed || isTyping) return;
+    if (!trimmed || isTyping || !canSend) return;
     setInputValue("");
     sendMessage(trimmed);
-  }, [inputValue, isTyping, sendMessage]);
+  }, [inputValue, isTyping, canSend, sendMessage]);
 
   const handleNewChat = useCallback(() => {
     createNewChat();
@@ -59,10 +75,6 @@ export function ChatLayout() {
       composerInputRef.current?.focus();
     });
   }, [createNewChat]);
-
-  const hasActiveMessages = Boolean(
-    activeConversation && activeConversation.messages.length > 0
-  );
 
   return (
     <div
@@ -73,6 +85,12 @@ export function ChatLayout() {
         conversations={filteredConversations}
         activeConversationId={activeConversationId}
         searchQuery={searchQuery}
+        isLoading={isHistoryLoading}
+        error={historyError}
+        onRetry={retryHistory}
+        hasMore={hasMoreHistory}
+        isLoadingMore={isLoadingMore}
+        onLoadMore={loadMoreHistory}
         onSearchChange={setSearchQuery}
         isCollapsed={isSidebarCollapsed}
         onToggleCollapse={() => setIsSidebarCollapsed((prev) => !prev)}
@@ -99,12 +117,14 @@ export function ChatLayout() {
         />
 
         {/* Scrollable Welcome OR Active Conversation */}
-        {hasActiveMessages && activeConversation ? (
+        {activeConversation ? (
           <ChatMessageList
             conversationId={activeConversation.id}
             messages={activeConversation.messages}
             isTyping={isTyping}
             isSwitching={isSwitching}
+            error={detailError}
+            onRetry={() => selectConversation(activeConversation.id)}
             onFeedback={setFeedback}
             onRegenerate={regenerateMessage}
           />
@@ -119,6 +139,7 @@ export function ChatLayout() {
           onSend={handleSend}
           onStop={stopGenerating}
           isTyping={isTyping}
+          sendDisabled={!canSend}
           inputRef={composerInputRef}
         />
       </div>

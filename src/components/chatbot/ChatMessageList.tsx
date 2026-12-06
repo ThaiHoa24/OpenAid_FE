@@ -12,6 +12,8 @@ interface ChatMessageListProps {
   messages: ChatMessageType[];
   isTyping: boolean;
   isSwitching: boolean;
+  error: string;
+  onRetry: () => void;
   onFeedback: (messageId: string, feedback: ChatFeedback) => void;
   onRegenerate: (messageId: string) => void;
 }
@@ -23,6 +25,8 @@ export function ChatMessageList({
   messages,
   isTyping,
   isSwitching,
+  error,
+  onRetry,
   onFeedback,
   onRegenerate,
 }: ChatMessageListProps) {
@@ -102,6 +106,7 @@ export function ChatMessageList({
         role="log"
         aria-live="polite"
         aria-label="Nội dung hội thoại"
+        aria-busy={isSwitching}
       >
         <div className="w-full max-w-[880px] mx-auto px-4 sm:px-6 pt-5 pb-6 space-y-5">
           {isSwitching ? (
@@ -117,6 +122,13 @@ export function ChatMessageList({
                   <div className="h-3 w-4/5 rounded bg-brand-sand/70 animate-pulse" />
                 </div>
               </div>
+            </div>
+          ) : error ? (
+            <div className="rounded-2xl border border-brand-border bg-white p-4 text-sm text-brand-dark" role="alert">
+              <p>{error}</p>
+              <button type="button" onClick={onRetry} className="mt-2 cursor-pointer font-semibold text-forest-700 hover:underline">
+                Thử lại
+              </button>
             </div>
           ) : (
             <>

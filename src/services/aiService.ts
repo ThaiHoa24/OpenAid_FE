@@ -1,5 +1,14 @@
+import { CanceledError } from "axios";
 import apiClient from "@/lib/api/axiosClient";
-import type { CampaignRecommendation, ChatFeedback } from "@/types/chatbot";
+import { tokenStorage } from "@/lib/api/tokenStorage";
+import { CHAT_HISTORY_PAGE_SIZE, getChatbotCacheGeneration } from "@/lib/chatbotCache";
+import { authService } from "./authService";
+import type {
+  CampaignRecommendation,
+  ChatConversationMetadata,
+  ChatFeedback,
+  ChatHistoryPage,
+} from "@/types/chatbot";
 
 export interface AiHistoryItem {
   role: "user" | "model";
@@ -15,10 +24,7 @@ export interface ApiChatMessage {
   campaigns?: CampaignRecommendation[];
 }
 
-export interface ApiChatConversation {
-  id: string;
-  title: string;
-  updatedAt: string;
+export interface ApiChatConversation extends ChatConversationMetadata {
   messages: ApiChatMessage[];
 }
 
@@ -28,16 +34,83 @@ export interface GuestChatResponse {
 }
 
 export interface SendUserMessageResponse {
-  conversation: {
-    id: string;
-    title: string;
-    updatedAt: string;
-  };
+  conversation: ChatConversationMetadata;
   userMessage: ApiChatMessage;
   assistantMessage: ApiChatMessage;
 }
 
 const CHAT_TIMEOUT_MS = 35000;
+
+// Each subscriber can cancel independently. Strict Mode re-subscribes in the
+// same turn, so wait a microtask before aborting a request with no subscribers.
+interface HistoryRequest<T> {
+  controller: AbortController;
+  promise: Promise<T>;
+  subscribers: number;
+}
+
+function requestHistory<T>(
+  requests: Map<string, HistoryRequest<T>>,
+  key: string,
+  signal: AbortSignal | undefined,
+  fetchData: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  if (signal?.aborted) return Promise.reject(new CanceledError());
+
+  let request = requests.get(key);
+  if (!request) {
+    const controller = new AbortController();
+    const entry = {
+      controller,
+      subscribers: 0,
+      promise: fetchData(controller.signal).finally(() => {
+        if (requests.get(key) === entry) requests.delete(key);
+      }),
+    };
+    requests.set(key, entry);
+    request = entry;
+  }
+
+  const shared = request;
+  shared.subscribers += 1;
+  return new Promise<T>((resolve, reject) => {
+    function unsubscribe() {
+      signal?.removeEventListener("abort", cancel);
+      shared.subscribers -= 1;
+    }
+    function cancel() {
+      unsubscribe();
+      reject(new CanceledError());
+      queueMicrotask(() => {
+        if (shared.subscribers === 0 && requests.get(key) === shared) {
+          requests.delete(key);
+          shared.controller.abort();
+        }
+      });
+    }
+    signal?.addEventListener("abort", cancel, { once: true });
+    shared.promise.then(
+      (data) => {
+        if (signal?.aborted) return;
+        unsubscribe();
+        resolve(data);
+      },
+      (error: unknown) => {
+        if (signal?.aborted) return;
+        unsubscribe();
+        reject(error);
+      },
+    );
+  });
+}
+
+const listRequests = new Map<string, HistoryRequest<ChatHistoryPage>>();
+const detailRequests = new Map<string, HistoryRequest<ApiChatConversation>>();
+
+function getHistoryToken(userId: string) {
+  const token = tokenStorage.get();
+  return authService.getSessionContext()?.user.id === userId ? token : null;
+}
 
 export const aiService = {
   async chatGuest(
@@ -52,11 +125,29 @@ export const aiService = {
     );
   },
 
-  async listConversations(): Promise<ApiChatConversation[]> {
-    const res = await apiClient.get<unknown, ApiChatConversation[]>(
-      "/ai/conversations"
+  listConversations(userId: string, skip: number, q: string, signal?: AbortSignal) {
+    const token = getHistoryToken(userId);
+    if (!token) return Promise.reject<ChatHistoryPage>(new CanceledError());
+    const key = JSON.stringify([getChatbotCacheGeneration(), userId, token, skip, q]);
+    return requestHistory(listRequests, key, signal, (requestSignal) =>
+      apiClient.get<unknown, ChatHistoryPage>("/ai/conversations", {
+        params: { skip, take: CHAT_HISTORY_PAGE_SIZE, q: q || undefined },
+        headers: { Authorization: `Bearer ${token}` },
+        signal: requestSignal,
+      })
     );
-    return Array.isArray(res) ? res : [];
+  },
+
+  getConversation(userId: string, id: string, signal?: AbortSignal) {
+    const token = getHistoryToken(userId);
+    if (!token) return Promise.reject<ApiChatConversation>(new CanceledError());
+    const key = JSON.stringify([getChatbotCacheGeneration(), userId, token, id]);
+    return requestHistory(detailRequests, key, signal, (requestSignal) =>
+      apiClient.get<unknown, ApiChatConversation>(`/ai/conversations/${id}`, {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: requestSignal,
+      })
+    );
   },
 
   async sendUserMessage(
@@ -100,8 +191,8 @@ export const aiService = {
     conversationId: string,
     targetMessageId?: string,
     signal?: AbortSignal
-  ): Promise<{ assistantMessage: ApiChatMessage }> {
-    return apiClient.post<unknown, { assistantMessage: ApiChatMessage }>(
+  ): Promise<{ conversation: ChatConversationMetadata; assistantMessage: ApiChatMessage }> {
+    return apiClient.post<unknown, { conversation: ChatConversationMetadata; assistantMessage: ApiChatMessage }>(
       `/ai/conversations/${conversationId}/regenerate`,
       targetMessageId ? { targetMessageId } : {},
       { timeout: CHAT_TIMEOUT_MS, signal }

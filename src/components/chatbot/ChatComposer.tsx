@@ -11,6 +11,7 @@ interface ChatComposerProps {
   onSend: () => void;
   onStop: () => void;
   isTyping: boolean;
+  sendDisabled?: boolean;
   inputRef?: React.RefObject<HTMLTextAreaElement | null>;
 }
 
@@ -22,6 +23,7 @@ export function ChatComposer({
   onSend,
   onStop,
   isTyping,
+  sendDisabled = false,
   inputRef,
 }: ChatComposerProps) {
   const internalRef = useRef<HTMLTextAreaElement>(null);
@@ -37,7 +39,7 @@ export function ChatComposer({
     el.style.height = `${nextHeight}px`;
   }, [value, textareaRef]);
 
-  const canSend = value.trim().length > 0 && !isTyping;
+  const canSend = value.trim().length > 0 && !isTyping && !sendDisabled;
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey) {

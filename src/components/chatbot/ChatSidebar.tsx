@@ -20,14 +20,20 @@ import {
   CHAT_TIME_GROUP_ORDER,
   CHATBOT_BRAND,
 } from "@/constants/chatbot";
-import type { ChatConversation, ChatTimeGroup } from "@/types/chatbot";
+import type { ChatConversationSummary, ChatTimeGroup } from "@/types/chatbot";
 import { OpenAidAIIcon } from "./OpenAidAIIcon";
 import styles from "./chatbot.module.css";
 
 interface ChatSidebarProps {
-  conversations: ChatConversation[];
+  conversations: ChatConversationSummary[];
   activeConversationId: string | null;
   searchQuery: string;
+  isLoading: boolean;
+  error?: string;
+  onRetry: () => void;
+  hasMore: boolean;
+  isLoadingMore: boolean;
+  onLoadMore: () => void;
   onSearchChange: (query: string) => void;
   isCollapsed: boolean;
   onToggleCollapse: () => void;
@@ -43,6 +49,12 @@ export function ChatSidebar({
   conversations,
   activeConversationId,
   searchQuery,
+  isLoading,
+  error,
+  onRetry,
+  hasMore,
+  isLoadingMore,
+  onLoadMore,
   onSearchChange,
   isCollapsed,
   onToggleCollapse,
@@ -83,7 +95,7 @@ export function ChatSidebar({
   }, [isMobileOpen, onCloseMobile]);
 
   const groupedConversations = useMemo(() => {
-    const groups: Record<ChatTimeGroup, ChatConversation[]> = {
+    const groups: Record<ChatTimeGroup, ChatConversationSummary[]> = {
       today: [],
       yesterday: [],
       last7Days: [],
@@ -95,7 +107,7 @@ export function ChatSidebar({
     return groups;
   }, [conversations]);
 
-  const startRename = (conv: ChatConversation) => {
+  const startRename = (conv: ChatConversationSummary) => {
     setOpenMenuId(null);
     setEditingId(conv.id);
     setEditingValue(conv.title);
@@ -216,11 +228,18 @@ export function ChatSidebar({
 
       {/* Scrollable Conversation History */}
       <div
+        aria-busy={isLoading || isLoadingMore}
         className={`flex-1 min-h-0 overflow-y-auto py-2 ${
           compact ? "px-2" : "px-3"
         } ${styles.chatScroll}`}
       >
-        {compact ? (
+        {isLoading && conversations.length === 0 ? (
+          <div className="space-y-2 px-2 pt-2" aria-label="Đang tải lịch sử hội thoại">
+            {[0, 1, 2, 3, 4].map((row) => (
+              <div key={row} className="h-8 rounded-lg bg-mint-100/80 animate-pulse motion-reduce:animate-none" />
+            ))}
+          </div>
+        ) : compact ? (
           <div className="flex flex-col items-center gap-1.5 pt-1">
             {conversations.slice(0, 6).map((conv) => {
               const isActive = conv.id === activeConversationId;
@@ -242,7 +261,7 @@ export function ChatSidebar({
               );
             })}
           </div>
-        ) : conversations.length === 0 ? (
+        ) : conversations.length === 0 && !error ? (
           <div className="px-3 py-8 text-center">
             <div className="w-10 h-10 rounded-2xl bg-white border border-brand-border flex items-center justify-center mx-auto mb-2.5 text-brand-muted">
               <Search className="w-4 h-4" />
@@ -396,6 +415,24 @@ export function ChatSidebar({
               );
             })}
           </div>
+        )}
+        {!compact && error && (
+          <div className="px-3 py-3 text-center text-xs text-brand-muted" role="status">
+            <p>{error}</p>
+            <button type="button" onClick={onRetry} className="mt-2 cursor-pointer font-semibold text-forest-700 hover:underline">
+              Thử lại
+            </button>
+          </div>
+        )}
+        {!compact && hasMore && !error && (
+          <button
+            type="button"
+            onClick={onLoadMore}
+            disabled={isLoadingMore}
+            className="mt-3 w-full rounded-xl border border-brand-border/80 px-3 py-2 text-xs font-semibold text-forest-700 hover:bg-white/80 cursor-pointer disabled:cursor-default disabled:opacity-60"
+          >
+            {isLoadingMore ? "Đang tải…" : "Tải thêm"}
+          </button>
         )}
       </div>
 

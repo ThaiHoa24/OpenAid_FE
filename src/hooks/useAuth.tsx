@@ -9,6 +9,8 @@ import React, {
 } from "react";
 import { authService, type SessionContext } from "@/services";
 import { useToast } from "@/components/ui/ToastProvider";
+import { clearChatbotCache } from "@/lib/chatbotCache";
+import { tokenStorage } from "@/lib/api/tokenStorage";
 import type { Organization, User } from "@/types";
 
 interface AuthContextValue {
@@ -89,14 +91,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const loadSession = useCallback(() => {
     const ctx = authService.getSessionContext();
     setSession(ctx);
-    if (ctx?.primaryOrganization && !activeOrgId) {
-      setActiveOrgId(ctx.primaryOrganization.id);
-    }
+    setActiveOrgId((previous) => ctx ? previous || ctx.primaryOrganization?.id || "" : "");
     setIsLoading(false);
-  }, [activeOrgId]);
+  }, []);
 
   useEffect(() => {
-    loadSession();
+    let active = true;
+    queueMicrotask(() => {
+      if (active) loadSession();
+    });
 
     const handleAuthChange = () => {
       const ctx = authService.getSessionContext();
@@ -108,10 +111,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     };
 
+    const handleStorageChange = (event: StorageEvent) => {
+      if (event.key !== null && event.key !== "openaid_access_token" && event.key !== "currentUser") return;
+      if (!tokenStorage.get()) clearChatbotCache();
+      handleAuthChange();
+    };
     window.addEventListener("openaid-auth-changed", handleAuthChange);
+    window.addEventListener("storage", handleStorageChange);
 
     return () => {
+      active = false;
       window.removeEventListener("openaid-auth-changed", handleAuthChange);
+      window.removeEventListener("storage", handleStorageChange);
     };
   }, [loadSession]);
 

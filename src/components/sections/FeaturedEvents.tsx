@@ -1,59 +1,23 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, MapPin, Heart, Sparkles } from "lucide-react";
-import { eventService, type EnrichedEvent } from "@/services/eventService";
+import type { HomeCampaign } from "@/lib/api/homeCampaigns";
 
 const FALLBACK_IMAGE =
   "https://images.unsplash.com/photo-1469571486292-0ba58a3f068b?w=800&auto=format&fit=crop&q=80";
 
 interface FeaturedEventsProps {
-  campaigns?: EnrichedEvent[];
+  campaigns: HomeCampaign[];
   isLoading?: boolean;
+  hasError?: boolean;
 }
 
 export function FeaturedEvents({
-  campaigns: propCampaigns,
-  isLoading: propIsLoading,
+  campaigns: events,
+  isLoading = false,
+  hasError = false,
 }: FeaturedEventsProps) {
-  const [internalEvents, setInternalEvents] = useState<EnrichedEvent[]>([]);
-  const [internalLoading, setInternalLoading] = useState(true);
-
-  // Nếu cha truyền props thì dùng props, ngược lại tự fetch fallback
-  const isControlled = propCampaigns !== undefined;
-  const isLoading = isControlled ? !!propIsLoading : internalLoading;
-  const events = isControlled ? (propCampaigns || []) : internalEvents;
-
-  useEffect(() => {
-    if (isControlled) return;
-
-    let isMounted = true;
-    async function fetchEvents() {
-      try {
-        const res = await eventService.getAll({ status: "PUBLISHED" });
-        if (isMounted) {
-          setInternalEvents(Array.isArray(res) ? res : []);
-        }
-      } catch (err) {
-        console.error("Lỗi khi tải danh sách chiến dịch trang chủ:", err);
-        if (isMounted) {
-          setInternalEvents([]);
-        }
-      } finally {
-        if (isMounted) {
-          setInternalLoading(false);
-        }
-      }
-    }
-
-    fetchEvents();
-
-    return () => {
-      isMounted = false;
-    };
-  }, [isControlled]);
-
   return (
     <section className="pt-12 sm:pt-16 lg:pt-20 pb-0 bg-[#F8FBF8]">
       <div className="max-w-[1240px] mx-auto px-4 sm:px-6 lg:px-8">
@@ -83,7 +47,7 @@ export function FeaturedEvents({
 
         {/* Danh sách chiến dịch */}
         {isLoading ? (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 lg:gap-8">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 lg:gap-8" aria-busy="true" aria-label="Đang tải chiến dịch">
             {[1, 2, 3].map((i) => (
               <div
                 key={i}
@@ -103,10 +67,12 @@ export function FeaturedEvents({
               <Heart className="w-6 h-6 text-[#1F4D36]" />
             </div>
             <h3 className="text-base sm:text-lg font-bold text-[#1C2B24]">
-              Hiện chưa có chiến dịch nào đang mở tiếp nhận
+              {hasError ? "Chưa thể tải chiến dịch" : "Hiện chưa có chiến dịch nào đang mở tiếp nhận"}
             </h3>
             <p className="text-xs sm:text-sm text-[#5F6F66] max-w-md mx-auto leading-relaxed">
-              Các chiến dịch mới sẽ được cập nhật liên tục. Mời bạn quay lại sau hoặc theo dõi thông tin từ ban tổ chức.
+              {hasError
+                ? "Vui lòng tải lại trang hoặc mở danh sách chiến dịch."
+                : "Các chiến dịch mới sẽ được cập nhật liên tục. Mời bạn quay lại sau hoặc theo dõi thông tin từ ban tổ chức."}
             </p>
             <div className="pt-2">
               <Link
@@ -140,9 +106,13 @@ export function FeaturedEvents({
                     <img
                       src={evt.imageUrl || FALLBACK_IMAGE}
                       alt={evt.title}
+                      loading="lazy"
+                      decoding="async"
                       className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-                      onError={(e) => {
-                        (e.target as HTMLImageElement).src = FALLBACK_IMAGE;
+                      onError={({ currentTarget }) => {
+                        if (currentTarget.getAttribute("src") !== FALLBACK_IMAGE) {
+                          currentTarget.src = FALLBACK_IMAGE;
+                        }
                       }}
                     />
                   </div>
