@@ -174,7 +174,15 @@ export function Hero({ campaigns, isPlaceholder = false }: HeroProps) {
         })}
       </div>
 
-      {/* 2. Hiển thị ảnh trực tiếp, tự nhiên 100%, không dùng lớp phủ toàn màn hình làm tối hay mờ ảnh */}
+      {/* 2. Lớp phủ gradient cục bộ giúp Header và chữ Hero luôn nổi rõ mà vẫn giữ độ sáng tự nhiên của ảnh */}
+      <div
+        className="pointer-events-none absolute inset-x-0 top-0 z-10 h-32 sm:h-36 bg-gradient-to-b from-black/60 via-black/30 to-transparent"
+        aria-hidden="true"
+      />
+      <div
+        className="pointer-events-none absolute inset-y-0 left-0 z-10 w-full sm:w-3/4 lg:w-1/2 bg-gradient-to-r from-black/45 via-black/20 to-transparent"
+        aria-hidden="true"
+      />
 
       {/* 3. Nội dung chữ nằm trực tiếp trên ảnh, lệch về bên trái, căn giữa viewport */}
       <div className="max-w-[1240px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-14 h-full flex flex-col justify-center relative z-20">

@@ -179,11 +179,20 @@ export function Header({ isTransparent }: { isTransparent?: boolean } = {}) {
                 isAuthPage
                   ? "text-white"
                   : isHomePage && !isScrolled
-                  ? "text-white"
+                  ? "text-white drop-shadow-[0_1px_4px_rgba(0,0,0,0.65)]"
                   : "text-[#1C2B24]"
               }`}
             >
-              Open<span className={isAuthPage ? "text-emerald-400" : "text-[#1F4D36]"}>Aid</span>
+              Open
+              <span
+                className={
+                  isAuthPage || (isHomePage && !isScrolled)
+                    ? "text-emerald-400"
+                    : "text-[#1F4D36]"
+                }
+              >
+                Aid
+              </span>
               <span className="w-1.5 h-1.5 rounded-full bg-[#F28C1B] inline-block ml-0.5 mb-1" />
             </span>
             <span
@@ -191,7 +200,7 @@ export function Header({ isTransparent }: { isTransparent?: boolean } = {}) {
                 isAuthPage
                   ? "text-gray-400"
                   : isHomePage && !isScrolled
-                  ? "text-white/70"
+                  ? "text-white/85 drop-shadow-[0_1px_3px_rgba(0,0,0,0.65)]"
                   : "text-[#4A5850]"
               }`}
             >
@@ -203,11 +212,11 @@ export function Header({ isTransparent }: { isTransparent?: boolean } = {}) {
         {/* Center: Desktop Navigation with Rubber Segment Sliding Pill Effect */}
         <nav
           ref={navRef}
-          className={`relative hidden lg:flex items-center p-1 rounded-full border shadow-2xs backdrop-blur-xs ${
+          className={`relative hidden lg:flex items-center p-1 rounded-full border shadow-2xs backdrop-blur-md ${
             isAuthPage
               ? "bg-white/5 border-white/10"
               : isHomePage && !isScrolled
-              ? "bg-white/10 border-white/20"
+              ? "bg-black/35 border-white/20 shadow-sm"
               : "bg-black/[0.035] border-[#E5E7E0]/80"
           }`}
         >
@@ -217,7 +226,7 @@ export function Header({ isTransparent }: { isTransparent?: boolean } = {}) {
               isAuthPage
                 ? "bg-white/15 border border-white/10"
                 : isHomePage && !isScrolled
-                ? "bg-white/20 border border-white/30"
+                ? "bg-white/25 border border-white/35"
                 : "bg-white border border-[#E5E7E0]"
             } shadow-[0_2px_10px_rgba(0,0,0,0.08)] pointer-events-none transition-all duration-400 ease-[cubic-bezier(0.34,1.56,0.64,1)] z-0`}
             style={{
@@ -243,12 +252,12 @@ export function Header({ isTransparent }: { isTransparent?: boolean } = {}) {
                 className={`relative z-10 px-4 py-1.5 rounded-full text-sm font-semibold transition-colors duration-250 select-none ${
                   isActive
                     ? isHomePage && !isScrolled
-                      ? "text-white font-bold"
+                      ? "text-white font-bold drop-shadow-[0_1px_2px_rgba(0,0,0,0.45)]"
                       : "text-[#F28C1B] font-bold"
                     : isAuthPage
                     ? "text-gray-300 hover:text-white"
                     : isHomePage && !isScrolled
-                    ? "text-white/80 hover:text-white"
+                    ? "text-white/90 hover:text-white"
                     : "text-[#1C2B24] hover:text-[#1F4D36]"
                 }`}
               >
@@ -285,7 +294,7 @@ export function Header({ isTransparent }: { isTransparent?: boolean } = {}) {
               isAuthPage
                 ? "border-white/10 hover:border-emerald-400 text-gray-300 hover:text-white hover:bg-white/10"
                 : isHomePage && !isScrolled
-                ? "border-white/20 hover:border-emerald-400 text-white/80 hover:text-white hover:bg-white/10"
+                ? "bg-black/30 backdrop-blur-md border-white/25 hover:border-emerald-400 text-white hover:bg-black/45"
                 : "border-[#E5E7E0] hover:border-[#1F4D36] text-[#1C2B24] hover:text-[#1F4D36] hover:bg-[#E6EFE3]/60"
             }`}
             title="Tra cứu vận đơn"
@@ -300,7 +309,7 @@ export function Header({ isTransparent }: { isTransparent?: boolean } = {}) {
               isAuthPage
                 ? "border-white/10 hover:border-[#F28C1B] text-gray-300 hover:text-[#F28C1B] hover:bg-white/10"
                 : isHomePage && !isScrolled
-                ? "border-white/20 hover:border-[#F28C1B] text-white/80 hover:text-[#F28C1B] hover:bg-white/10"
+                ? "bg-black/30 backdrop-blur-md border-white/25 hover:border-[#F28C1B] text-white hover:text-[#F28C1B] hover:bg-black/45"
                 : "border-[#E5E7E0] hover:border-[#F28C1B] text-[#1C2B24] hover:text-[#F28C1B] hover:bg-amber-50/60"
             }`}
             title={user ? "Đóng góp của tôi" : "Khám phá chiến dịch"}
@@ -317,7 +326,7 @@ export function Header({ isTransparent }: { isTransparent?: boolean } = {}) {
                 isAuthPage
                   ? "border-white/10 hover:border-emerald-400 text-gray-300 hover:text-white hover:bg-white/10"
                   : isHomePage && !isScrolled
-                  ? "border-white/20 hover:border-emerald-400 text-white/80 hover:text-white hover:bg-white/10"
+                  ? "bg-black/30 backdrop-blur-md border-white/25 hover:border-emerald-400 text-white hover:bg-black/45"
                   : "border-[#E5E7E0] hover:border-[#1F4D36] text-[#1C2B24] hover:text-[#1F4D36] hover:bg-[#E6EFE3]/60"
               }`}
               title={user ? user.name : "Tài khoản"}
@@ -570,7 +579,13 @@ export function Header({ isTransparent }: { isTransparent?: boolean } = {}) {
           <button
             type="button"
             onClick={() => setMobileMenuOpen(true)}
-            className="w-10 h-10 rounded-full border border-[#E5E7E0] text-[#1C2B24] flex items-center justify-center hover:bg-[#E6EFE3]/60 cursor-pointer"
+            className={`w-10 h-10 rounded-full border flex items-center justify-center transition-all cursor-pointer ${
+              isAuthPage
+                ? "border-white/10 text-gray-300 hover:text-white hover:bg-white/10"
+                : isHomePage && !isScrolled
+                ? "bg-black/30 backdrop-blur-md border-white/25 text-white hover:bg-black/45"
+                : "border-[#E5E7E0] text-[#1C2B24] hover:bg-[#E6EFE3]/60"
+            }`}
             aria-label="Mở menu điều hướng"
           >
             <Menu className="w-5 h-5" />
