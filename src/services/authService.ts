@@ -277,7 +277,7 @@ export const authService = {
     createOrgName?: string;
     createOrgDescription?: string;
     createOrgAddress?: string;
-  }): Promise<SessionContext> {
+  }): Promise<void> {
     const normalized = payload.email.trim().toLowerCase();
     const fullName = payload.name.trim();
     const phoneNumber = payload.phone.trim() || "0905000111";
@@ -294,11 +294,6 @@ export const authService = {
       throw new Error("Phản hồi xác thực từ máy chủ không hợp lệ.");
     }
 
-    tokenStorage.set(response.accessToken);
-    const mappedUser = mapBeUserToFe(response.user);
-
-    let createdOrg: Organization | undefined;
-    let memberships: UserMembershipDetail[] = [];
     if (payload.createOrgName && payload.createOrgName.trim()) {
       try {
         const prefix =
@@ -311,48 +306,22 @@ export const authService = {
           "ORG";
         const orgCode = `${prefix}-${Date.now().toString(36).toUpperCase()}`;
 
-        createdOrg = await apiClient.post<any, Organization>("/organizations", {
-          name: payload.createOrgName.trim(),
-          code: orgCode,
-          description: payload.createOrgDescription?.trim() || "Tổ chức thiện nguyện trên OpenAid",
-          email: normalized,
-          phoneNumber,
-          address: payload.createOrgAddress?.trim() || "Việt Nam",
-        });
-
-        if (createdOrg) {
-          memberships.push({
-            membership: {
-              id: createdOrg.id,
-              userId: mappedUser.id,
-              organizationId: createdOrg.id,
-              role: "ORGANIZER",
-              createdAt: new Date().toISOString(),
-              joinedAt: new Date().toISOString(),
-            },
-            organization: createdOrg,
-            role: "ORGANIZER",
-          });
-        }
-      } catch (orgErr: any) {
+        await apiClient.post(
+          "/organizations",
+          {
+            name: payload.createOrgName.trim(),
+            code: orgCode,
+            description: payload.createOrgDescription?.trim() || "Tổ chức thiện nguyện trên OpenAid",
+            email: normalized,
+            phoneNumber,
+            address: payload.createOrgAddress?.trim() || "Việt Nam",
+          },
+          { headers: { Authorization: `Bearer ${response.accessToken}` } },
+        );
+      } catch (orgErr) {
         console.warn("Failed to create organization profile during registration:", orgErr);
       }
     }
-
-    if (typeof window !== "undefined") {
-      window.localStorage.setItem(STORAGE_KEYS.SESSION, mappedUser.id);
-      window.localStorage.setItem("currentUser", JSON.stringify(mappedUser));
-      window.localStorage.setItem("currentMemberships", JSON.stringify(memberships));
-      window.dispatchEvent(new Event("openaid-auth-changed"));
-    }
-
-    const isOrganizer = Boolean(createdOrg) || mappedUser.systemRole === "ADMIN";
-    return {
-      user: mappedUser,
-      memberships,
-      isOrganizer,
-      primaryOrganization: createdOrg,
-    };
   },
 
   async sendForgotPasswordOtp(email: string): Promise<{ success: boolean; message: string }> {

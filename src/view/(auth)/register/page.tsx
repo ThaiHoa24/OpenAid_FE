@@ -45,7 +45,10 @@ export default function RegisterPage() {
   const [isLoading, setIsLoading] = useState(false);
 
   // OTP Modal states
-  const [isOtpModalOpen, setIsOtpModalOpen] = useState(false);
+  const [pendingRegistration, setPendingRegistration] = useState<{
+    form: typeof formData;
+    isOrganization: boolean;
+  } | null>(null);
   const [otp, setOtp] = useState("");
   const [otpError, setOtpError] = useState("");
   const [isVerifyingOtp, setIsVerifyingOtp] = useState(false);
@@ -94,7 +97,7 @@ export default function RegisterPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitError("");
-    if (!validate()) return;
+    if (isLoading || !validate()) return;
 
     setIsLoading(true);
     const result = await sendRegisterOtp(formData.email.trim());
@@ -104,7 +107,7 @@ export default function RegisterPage() {
       showToast(result.message || "Mã OTP xác thực đã được gửi tới email của bạn!", "success");
       setOtp("");
       setOtpError("");
-      setIsOtpModalOpen(true);
+      setPendingRegistration({ form: formData, isOrganization });
       setCountdown(60);
     } else {
       setSubmitError(result.error || "Không thể gửi mã xác thực. Vui lòng kiểm tra lại email.");
@@ -112,14 +115,15 @@ export default function RegisterPage() {
   };
 
   const handleResendOtp = async () => {
-    if (countdown > 0 || isResendingOtp) return;
+    if (!pendingRegistration || countdown > 0 || isResendingOtp || isVerifyingOtp) return;
     setIsResendingOtp(true);
     setOtpError("");
-    const result = await sendRegisterOtp(formData.email.trim());
+    const result = await sendRegisterOtp(pendingRegistration.form.email.trim());
     setIsResendingOtp(false);
 
     if (result.success) {
       showToast("Đã gửi lại mã OTP mới tới email của bạn!", "success");
+      setOtp("");
       setCountdown(60);
     } else {
       setOtpError(result.error || "Gửi lại OTP thất bại.");
@@ -128,6 +132,7 @@ export default function RegisterPage() {
 
   const handleVerifyOtp = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!pendingRegistration || isVerifyingOtp || isResendingOtp) return;
     if (!otp.trim()) {
       setOtpError("Vui lòng nhập mã OTP 6 số");
       return;
@@ -139,26 +144,23 @@ export default function RegisterPage() {
 
     setIsVerifyingOtp(true);
     setOtpError("");
+    const { form, isOrganization } = pendingRegistration;
     const result = await verifyAndRegister({
-      fullName: formData.fullName.trim(),
-      email: formData.email.trim(),
-      phone: formData.phone.trim(),
-      password: formData.password,
+      fullName: form.fullName.trim(),
+      email: form.email.trim(),
+      phone: form.phone.trim(),
+      password: form.password,
       otp: otp.trim(),
       isOrganization,
-      organizationName: formData.organizationName.trim(),
-      organizationDescription: formData.organizationDescription.trim(),
+      organizationName: form.organizationName.trim(),
+      organizationDescription: form.organizationDescription.trim(),
     });
     setIsVerifyingOtp(false);
 
     if (result.success) {
-      setIsOtpModalOpen(false);
-      showToast("Tạo tài khoản thành công! Chào mừng bạn đến với OpenAid.", "success");
-      if (isOrganization) {
-        router.push("/organizer/dashboard");
-      } else {
-        router.push("/events");
-      }
+      setPendingRegistration(null);
+      showToast("Tạo tài khoản thành công. Bạn có thể đăng nhập ngay.", "success");
+      router.replace("/login");
     } else {
       setOtpError(result.error || "Xác thực OTP thất bại");
     }
@@ -523,13 +525,14 @@ export default function RegisterPage() {
       </div>
 
       {/* OTP Verification Modal */}
-      {isOtpModalOpen && (
+      {pendingRegistration && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
           <div className="relative w-full max-w-md bg-[#1a2030] border border-white/10 rounded-3xl p-6 sm:p-8 shadow-2xl">
             {/* Close / Cancel Button */}
             <button
               type="button"
-              onClick={() => setIsOtpModalOpen(false)}
+              onClick={() => setPendingRegistration(null)}
+              disabled={isVerifyingOtp || isResendingOtp}
               className="absolute top-5 right-5 text-gray-400 hover:text-white transition p-1 rounded-lg hover:bg-white/5 cursor-pointer"
             >
               <X className="w-5 h-5" />
@@ -543,7 +546,7 @@ export default function RegisterPage() {
               <h3 className="text-xl sm:text-2xl font-bold text-white">Xác Thực Email</h3>
               <p className="text-xs text-gray-300 mt-2 leading-relaxed">
                 Hệ thống đã gửi mã OTP 6 số đến địa chỉ: <br />
-                <span className="font-semibold text-emerald-400">{formData.email}</span>
+                <span className="font-semibold text-emerald-400">{pendingRegistration.form.email.trim()}</span>
               </p>
             </div>
 
@@ -585,7 +588,7 @@ export default function RegisterPage() {
                 <button
                   type="button"
                   onClick={handleResendOtp}
-                  disabled={countdown > 0 || isResendingOtp}
+                  disabled={countdown > 0 || isResendingOtp || isVerifyingOtp}
                   className="inline-flex items-center gap-1 font-semibold text-[#F28C1B] hover:underline disabled:opacity-50 disabled:no-underline cursor-pointer"
                 >
                   <RotateCw className={`w-3 h-3 ${isResendingOtp ? "animate-spin" : ""}`} />
@@ -596,7 +599,7 @@ export default function RegisterPage() {
               {/* Submit Button */}
               <button
                 type="submit"
-                disabled={isVerifyingOtp}
+                disabled={isVerifyingOtp || isResendingOtp}
                 className="w-full py-3 px-6 rounded-2xl font-extrabold text-xs sm:text-sm text-white bg-gradient-to-r from-[#1F4D36] to-[#286446] hover:from-[#173b29] hover:to-[#21533a] shadow-lg shadow-emerald-950/40 transition-all cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2 mt-2"
               >
                 <span>{isVerifyingOtp ? "Đang xác thực..." : "Xác Nhận & Hoàn Tất"}</span>
@@ -605,7 +608,8 @@ export default function RegisterPage() {
 
               <button
                 type="button"
-                onClick={() => setIsOtpModalOpen(false)}
+                onClick={() => setPendingRegistration(null)}
+                disabled={isVerifyingOtp || isResendingOtp}
                 className="w-full py-1.5 text-xs font-semibold text-gray-400 hover:text-white transition cursor-pointer"
               >
                 Chỉnh sửa lại thông tin

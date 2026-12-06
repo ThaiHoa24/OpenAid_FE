@@ -185,7 +185,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       organizationDescription?: string;
     }) => {
       try {
-        const ctx = await authService.verifyAndRegister({
+        await authService.verifyAndRegister({
           name: payload.fullName,
           email: payload.email,
           phone: payload.phone,
@@ -194,10 +194,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           createOrgName: payload.isOrganization ? payload.organizationName : undefined,
           createOrgDescription: payload.isOrganization ? payload.organizationDescription : undefined,
         });
-        setSession(ctx);
-        if (ctx.primaryOrganization) {
-          setActiveOrgId(ctx.primaryOrganization.id);
-        }
         return { success: true };
       } catch (err: any) {
         return { success: false, error: err?.message || "Xác thực OTP và đăng ký thất bại" };
