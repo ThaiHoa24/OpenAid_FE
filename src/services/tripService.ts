@@ -228,7 +228,8 @@ function mapBeTripToEnriched(t: any): EnrichedTrip {
 export const tripService = {
   async getByOrganization(
     organizationId?: string,
-    eventId?: string
+    eventId?: string,
+    preloadedEvents?: Event[]
   ): Promise<EnrichedTrip[]> {
     if (eventId && eventId !== "ALL") {
       const res = await apiClient.get<any, any>(`/trips/event/${eventId}`);
@@ -236,7 +237,9 @@ export const tripService = {
       return items.map(mapBeTripToEnriched);
     }
     if (organizationId) {
-      const events = await eventService.getAll({ organizationId, includeDrafts: true });
+      const events =
+        preloadedEvents ??
+        (await eventService.getAll({ organizationId, includeDrafts: true }));
       if (events.length === 0) return [];
       const results = await Promise.all(
         events.map((e) =>

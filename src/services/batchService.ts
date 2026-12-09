@@ -92,13 +92,16 @@ function mapBeBatchToEnriched(b: any): EnrichedBatch {
 export const batchService = {
   async getByOrganization(
     organizationId?: string,
-    eventId?: string
+    eventId?: string,
+    preloadedEvents?: Event[]
   ): Promise<EnrichedBatch[]> {
     if (eventId && eventId !== "ALL") {
       return this.getByEvent(eventId);
     }
     if (organizationId) {
-      const events = await eventService.getAll({ organizationId, includeDrafts: true });
+      const events =
+        preloadedEvents ??
+        (await eventService.getAll({ organizationId, includeDrafts: true }));
       if (events.length === 0) return [];
       const results = await Promise.all(
         events.map((e) =>

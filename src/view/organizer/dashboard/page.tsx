@@ -35,9 +35,10 @@ export default function OrganizerDashboardPage() {
   const [events, setEvents] = useState<EnrichedEvent[]>([]);
   const [selectedEventId, setSelectedEventId] = useState<string>("");
   const [dashboardData, setDashboardData] = useState<EventDashboardResponse | null>(null);
-  const [summary, setSummary] = useState<any>(null);
-  const [readyBatches, setReadyBatches] = useState<EnrichedBatch[]>([]);
-  const [activeTrips, setActiveTrips] = useState<EnrichedTrip[]>([]);
+  const [allBatches, setAllBatches] = useState<EnrichedBatch[]>([]);
+  const [allTrips, setAllTrips] = useState<EnrichedTrip[]>([]);
+  const [hasLoaded, setHasLoaded] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [isLoading, setIsLoading] = useState(true);
 
@@ -47,81 +48,114 @@ export default function OrganizerDashboardPage() {
       return;
     }
     setIsLoading(true);
+    setLoadError(null);
     try {
-      const [evList, batchesData, tripsData] = await Promise.all([
-        eventService.getAll({ organizationId: activeOrganization.id, includeDrafts: true }),
-        batchService.getByOrganization(activeOrganization.id),
-        tripService.getByOrganization(activeOrganization.id),
-      ]);
+      const evList = await eventService.getAll({
+        organizationId: activeOrganization.id,
+        includeDrafts: true,
+      });
 
       setEvents(evList);
 
-      const targetEventId = selectedEventId || (evList.length > 0 ? evList[0].id : "");
-      let dData: EventDashboardResponse | null = null;
+      const targetEventId = evList.length > 0 ? evList[0].id : "";
+      setSelectedEventId(targetEventId);
 
-      if (targetEventId) {
-        setSelectedEventId(targetEventId);
-        try {
-          dData = await dashboardService.getEventDashboard(targetEventId);
-          setDashboardData(dData);
-        } catch {
-          dData = null;
-        }
-      }
+      const [batchesData, tripsData, dData] = await Promise.all([
+        batchService
+          .getByOrganization(activeOrganization.id, undefined, evList)
+          .catch(() => [] as EnrichedBatch[]),
+        tripService
+          .getByOrganization(activeOrganization.id, undefined, evList)
+          .catch(() => [] as EnrichedTrip[]),
+        targetEventId
+          ? dashboardService.getEventDashboard(targetEventId).catch(() => null)
+          : Promise.resolve(null),
+      ]);
 
-      const itemMetrics = (dData?.donationNeeds || []).map((dn: any) => ({
-        itemType: dn.itemType,
-        unit: dn.unit,
-        needed: Number(dn.targetQuantity ?? 0),
-        pledged: Number(dn.pledgedQuantity ?? 0),
-        received: Number(dn.receivedQuantity ?? 0),
-        available: Number(dn.availableQuantity ?? 0),
-        reserved: Number(dn.reservedQuantity ?? 0),
-        distributed: Number(dn.distributedQuantity ?? 0),
-        lost: Number(dn.lostQuantity ?? 0),
-      }));
-
-      const summaryData = {
-        eventsCount: evList.length,
-        publishedEventsCount: evList.filter((e) => e.status === "PUBLISHED").length,
-        donationsReceived: dData?.stats.donationsCount ?? 0,
-        donationsPending: (dData?.stats as any)?.pendingDonationsCount ?? 0,
-        batchesTotal: dData?.stats.batchesCount ?? batchesData.length,
-        batchesReady: batchesData.filter((b) => b.status === "READY").length,
-        tripsTotal: dData?.stats.tripsCount ?? tripsData.length,
-        tripsInTransit: tripsData.filter((t) => t.status === "IN_TRANSIT").length,
-        volunteersActive: dData?.stats.applicationsCount ?? 0,
-        volunteersPending: (dData?.stats as any)?.pendingApplicationsCount ?? 0,
-        evidencesPendingReview: (dData?.stats as any)?.pendingEvidencesCount ?? 0,
-        itemMetrics,
-      };
-
-      setSummary(summaryData);
-      setReadyBatches(
-        batchesData
-          .filter((b) => b.status === "READY" || b.status === "ASSIGNED")
-          .slice(0, 4)
-      );
-      setActiveTrips(
-        tripsData
-          .filter(
-            (t) =>
-              t.status === "IN_TRANSIT" ||
-              t.status === "PREPARING" ||
-              t.status === "SCHEDULED"
-          )
-          .slice(0, 4)
-      );
-    } catch (err) {
+      setAllBatches(batchesData);
+      setAllTrips(tripsData);
+      setDashboardData(dData);
+      setHasLoaded(true);
+    } catch (err: any) {
       console.error(err);
+      setLoadError(
+        err?.message ||
+          "Không thể tải dữ liệu bàn điều phối từ máy chủ. Vui lòng thử lại."
+      );
     } finally {
       setIsLoading(false);
     }
-  }, [activeOrganization, selectedEventId]);
+  }, [activeOrganization]);
 
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  const handleSelectEvent = useCallback(async (nextEventId: string) => {
+    setSelectedEventId(nextEventId);
+    if (!nextEventId) {
+      setDashboardData(null);
+      return;
+    }
+    try {
+      const dData = await dashboardService.getEventDashboard(nextEventId);
+      setDashboardData(dData);
+    } catch {
+      setDashboardData(null);
+    }
+  }, []);
+
+  const summary = useMemo(() => {
+    if (!hasLoaded) return null;
+
+    const itemMetrics = (dashboardData?.donationNeeds || []).map((dn: any) => ({
+      itemType: dn.itemType,
+      unit: dn.unit,
+      needed: Number(dn.targetQuantity ?? 0),
+      pledged: Number(dn.pledgedQuantity ?? 0),
+      received: Number(dn.receivedQuantity ?? 0),
+      available: Number(dn.availableQuantity ?? 0),
+      reserved: Number(dn.reservedQuantity ?? 0),
+      distributed: Number(dn.distributedQuantity ?? 0),
+      lost: Number(dn.lostQuantity ?? 0),
+    }));
+
+    return {
+      eventsCount: events.length,
+      publishedEventsCount: events.filter((e) => e.status === "PUBLISHED").length,
+      donationsReceived: dashboardData?.stats?.donationsCount ?? 0,
+      donationsPending: (dashboardData?.stats as any)?.pendingDonationsCount ?? 0,
+      batchesTotal: dashboardData?.stats?.batchesCount ?? allBatches.length,
+      batchesReady: allBatches.filter((b) => b.status === "READY").length,
+      tripsTotal: dashboardData?.stats?.tripsCount ?? allTrips.length,
+      tripsInTransit: allTrips.filter((t) => t.status === "IN_TRANSIT").length,
+      volunteersActive: dashboardData?.stats?.applicationsCount ?? 0,
+      volunteersPending: (dashboardData?.stats as any)?.pendingApplicationsCount ?? 0,
+      evidencesPendingReview: (dashboardData?.stats as any)?.pendingEvidencesCount ?? 0,
+      itemMetrics,
+    };
+  }, [hasLoaded, events, allBatches, allTrips, dashboardData]);
+
+  const readyBatches = useMemo(
+    () =>
+      allBatches
+        .filter((b) => b.status === "READY" || b.status === "ASSIGNED")
+        .slice(0, 4),
+    [allBatches]
+  );
+
+  const activeTrips = useMemo(
+    () =>
+      allTrips
+        .filter(
+          (t) =>
+            t.status === "IN_TRANSIT" ||
+            t.status === "PREPARING" ||
+            t.status === "SCHEDULED"
+        )
+        .slice(0, 4),
+    [allTrips]
+  );
 
   const filteredMetrics = useMemo(() => {
     if (!summary?.itemMetrics) return [];
@@ -239,7 +273,7 @@ export default function OrganizerDashboardPage() {
               <div className="flex flex-wrap items-center gap-2">
                 <select
                   value={selectedEventId}
-                  onChange={(e) => setSelectedEventId(e.target.value)}
+                  onChange={(e) => handleSelectEvent(e.target.value)}
                   className="px-3.5 py-2 border border-slate-300 rounded-xl text-xs font-bold text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 shadow-xs"
                 >
                   {events.map((ev) => (
@@ -813,6 +847,21 @@ export default function OrganizerDashboardPage() {
             </div>
           </div>
         </>
+      ) : loadError ? (
+        <div className="bg-white rounded-2xl p-8 border border-rose-200/80 shadow-xs text-center space-y-3">
+          <AlertCircle className="w-8 h-8 text-rose-500 mx-auto" />
+          <div className="text-sm font-bold text-slate-900">
+            Không thể tải dữ liệu bàn điều phối
+          </div>
+          <p className="text-xs text-slate-500 max-w-md mx-auto">{loadError}</p>
+          <button
+            type="button"
+            onClick={() => loadData()}
+            className="px-4 py-2 bg-[#1F4D36] hover:bg-[#153826] text-white rounded-xl text-xs font-semibold transition-colors cursor-pointer"
+          >
+            Thử lại
+          </button>
+        </div>
       ) : null}
     </div>
   );
