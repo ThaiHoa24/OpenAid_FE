@@ -6,13 +6,13 @@ import { useSearchParams } from "next/navigation";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/components/ui/ToastProvider";
 import { useTranslation } from "@/hooks/useTranslation";
-import { tripService, type EnrichedTrip } from "@/services/tripService";
+import { tripService, type EnrichedDistributionPoint, type EnrichedTrip } from "@/services/tripService";
 import { batchService, type EnrichedBatch } from "@/services/batchService";
 import { volunteerService, type EnrichedVolunteerApplication } from "@/services/volunteerService";
-import { useOrganizerEventOptions, useOrganizerList } from "@/hooks/useOrganizerQuery";
+import { useOrganizerEventOptions, useOrganizerList, useOrganizerQuery } from "@/hooks/useOrganizerQuery";
 import { organizerService } from "@/services/organizerService";
 import { OrganizerLoadError, OrganizerPagination } from "@/components/ui/OrganizerLoadState";
-import { transparencyService } from "@/services/transparencyService";
+import type { DistributionPointStatus, TripStatus } from "@/types";
 import { uploadService } from "@/services/uploadService";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import {
@@ -58,7 +58,7 @@ export default function OrganizerTripsPage() {
   }, [showCreateModal]);
 
   // Record Distribution Modal State
-  const [recordingPoint, setRecordingPoint] = useState<{ trip: EnrichedTrip; point: any } | null>(null);
+  const [recordingPoint, setRecordingPoint] = useState<{ trip: EnrichedTrip; point: EnrichedDistributionPoint } | null>(null);
   const [batchDistributions, setBatchDistributions] = useState<
     Record<string, { selected: boolean; quantity: number }>
   >({});
@@ -86,9 +86,29 @@ export default function OrganizerTripsPage() {
   const organizationId = activeOrganization?.id;
   const eventOptions = useOrganizerEventOptions(user?.id, organizationId);
   const events = eventOptions.data ?? [];
-  const list = useOrganizerList(user?.id, organizationId, organizerService.trips, selectedEventId);
+  const list = useOrganizerList(user?.id, organizationId, organizerService.tripCards, selectedEventId);
   const { isLoading, refresh: loadData } = list;
   const filteredTrips = list.data?.items ?? [];
+
+  const [openTripId, setOpenTripId] = useState<string>();
+  const selectedTripId = filteredTrips.some((trip) => trip.id === openTripId) ? openTripId : undefined;
+  const loadTrip = useCallback(
+    (signal: AbortSignal) => organizerService.getTripDetails(organizationId!, selectedTripId!, signal),
+    [organizationId, selectedTripId],
+  );
+  const tripDetails = useOrganizerQuery(
+    user?.id && organizationId && selectedTripId ? `${user.id}:${organizationId}:${selectedTripId}` : null,
+    loadTrip,
+  );
+  const detail = tripDetails.data;
+
+  function updateDisplayedTripStatus(tripId: string, status: TripStatus) {
+    list.updateData((page) => ({
+      ...page,
+      items: page.items.map((trip) => trip.id === tripId ? { ...trip, status } : trip),
+    }));
+    tripDetails.updateData((trip) => trip.id === tripId ? { ...trip, status } : trip);
+  }
 
   const fetchTripDependencies = useCallback(
     async (evId: string) => {
@@ -223,24 +243,28 @@ export default function OrganizerTripsPage() {
   };
 
   // Update Trip Status (e.g. PREPARING -> IN_TRANSIT -> COMPLETED)
-  const handleUpdateTripStatus = async (tripId: string, nextStatus: any) => {
+  const handleUpdateTripStatus = async (tripId: string, nextStatus: TripStatus) => {
     if (!user) return;
     try {
-      await tripService.updateTripStatus(tripId, nextStatus, user);
+      const updated = await tripService.updateTripStatus(tripId, nextStatus, user);
+      updateDisplayedTripStatus(tripId, updated.status);
       showToast(t("common.saveSuccess"), "success");
-      loadData();
     } catch (err: any) {
       showToast(err.message || t("common.networkError"), "error");
     }
   };
 
   // Update Point Status
-  const handleUpdatePointStatus = async (pointId: string, nextStatus: any) => {
+  const handleUpdatePointStatus = async (pointId: string, nextStatus: DistributionPointStatus) => {
     if (!user) return;
     try {
-      await tripService.updatePointStatus(pointId, nextStatus, user);
+      const updated = await tripService.updatePointStatus(pointId, nextStatus);
+      tripDetails.updateData((trip) => {
+        if (trip.id !== updated.tripId) return trip;
+        const points = trip.points.map((point) => point.id === updated.id ? { ...point, ...updated } : point);
+        return { ...trip, points, distributionPoints: points };
+      });
       showToast(t("common.saveSuccess"), "success");
-      loadData();
     } catch (err: any) {
       showToast(err.message || t("common.networkError"), "error");
     }
@@ -255,9 +279,9 @@ export default function OrganizerTripsPage() {
     );
     if (reason === null) return;
     try {
-      await tripService.updateTripStatus(tripId, "CANCELLED", user, { cancelReason: reason });
+      const updated = await tripService.updateTripStatus(tripId, "CANCELLED", user, { cancelReason: reason });
+      updateDisplayedTripStatus(tripId, updated.status);
       showToast(t("common.deleteSuccess"), "info");
-      loadData();
     } catch (err: any) {
       showToast(err.message || t("common.networkError"), "error");
     }
@@ -266,7 +290,7 @@ export default function OrganizerTripsPage() {
   // Submit Distribution Record (Supports multiple batches / item types per point)
   const handleRecordDistributionSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user || !recordingPoint) return;
+    if (!user || !recordingPoint || isSubmitting || !evidenceUrl.trim()) return;
     if (!privacyConfirmed) {
       showToast(t("organizer.trips.privacyConsentText"), "error");
       return;
@@ -312,38 +336,36 @@ export default function OrganizerTripsPage() {
 
     setIsSubmitting(true);
     try {
-      for (const item of selectedItems) {
-        await tripService.recordDistribution(
-          {
-            tripId: trip.id,
-            distributionPointId: point.id,
-            tripBatchId: (item.batch as any).tripBatchId || item.batch.id,
-            distributedQuantity: item.quantity,
-            note: distNote,
-            markPointDistributed: true,
-          },
-          user
-        );
-      }
-
-      await transparencyService.uploadEvidence(
-        {
-          tripId: trip.id,
-          distributionPointId: point.id,
-          batchId: selectedItems[0].batch.id,
-          imageUrl: evidenceUrl,
-          caption: evidenceCaption,
-          privacyConfirmed: true,
-        },
-        user
-      );
+      await tripService.recordDistributions({
+        distributionPointId: point.id,
+        items: selectedItems.map((item) => ({
+          tripBatchId: item.batch.tripBatchId,
+          distributedQuantity: item.quantity,
+          notes: distNote,
+        })),
+        evidence: { imageUrl: evidenceUrl, caption: evidenceCaption, privacyConfirmed },
+      });
+      list.updateData((page) => ({
+        ...page,
+        items: page.items.map((row) => row.id === trip.id ? { ...row, hasDistributedPoint: true } : row),
+      }));
+      tripDetails.updateData((current) => {
+        if (current.id !== trip.id) return current;
+        const points = current.points.map((entry) => entry.id === point.id
+          ? { ...entry, status: "DISTRIBUTED" as const }
+          : entry);
+        return { ...current, points, distributionPoints: points };
+      });
+      tripDetails.refresh();
 
       showToast(
         `Đã ghi nhận phân phát ${selectedItems.length} loại hiện vật tại ${point.name}!`,
         "success"
       );
       setRecordingPoint(null);
-      loadData();
+      setEvidenceUrl("");
+      setEvidenceCaption("");
+      setDistNote("");
     } catch (err: any) {
       showToast(err.message || t("common.networkError"), "error");
     } finally {
@@ -437,8 +459,8 @@ export default function OrganizerTripsPage() {
                   <h3 className="text-lg font-bold text-slate-900">{tItem.name}</h3>
                   <div className="text-xs text-slate-500 flex flex-wrap gap-x-4">
                     <span>{t("organizer.trips.departureLabel")} <strong>{tItem.departurePoint}</strong></span>
-                    <span>{t("organizer.trips.leaderLabel")} <strong className="text-slate-800">{tItem.leader?.name || "TNV"}</strong></span>
-                    <span>{t("organizer.trips.volunteersCountLabel", { count: tItem.volunteers.length })}</span>
+                    <span>{t("organizer.trips.leaderLabel")} <strong className="text-slate-800">{tItem.leaderName || "TNV"}</strong></span>
+                    <span>{t("organizer.trips.volunteersCountLabel", { count: tItem.volunteerCount })}</span>
                   </div>
                 </div>
 
@@ -474,7 +496,7 @@ export default function OrganizerTripsPage() {
                     </button>
                   )}
 
-                  {tItem.status !== "COMPLETED" && tItem.status !== "CANCELLED" && !tItem.points.some((p) => p.status === "DISTRIBUTED") && (
+                  {tItem.status !== "COMPLETED" && tItem.status !== "CANCELLED" && !tItem.hasDistributedPoint && (
                     <button
                       onClick={() => handleCancelTrip(tItem.id)}
                       className="px-3.5 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-xs font-semibold shadow-sm transition-colors flex items-center gap-1.5"
@@ -486,6 +508,23 @@ export default function OrganizerTripsPage() {
                 </div>
               </div>
 
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+                <span>{tItem.batchCount} lô hàng · {tItem.pointCount} điểm phát</span>
+                <button type="button" aria-expanded={selectedTripId === tItem.id}
+                  onClick={() => setOpenTripId(selectedTripId === tItem.id ? undefined : tItem.id)}
+                  className="rounded-xl border border-sky-200 bg-sky-50 px-3.5 py-2 font-semibold text-sky-800">
+                  {selectedTripId === tItem.id ? "Thu gọn" : "Xem lô hàng và điểm phát"}
+                </button>
+              </div>
+              {selectedTripId === tItem.id && (
+                <OrganizerLoadError error={tripDetails.error} retry={tripDetails.refresh} />
+              )}
+              {selectedTripId === tItem.id && tripDetails.isLoading && (
+                <p role="status" className="text-xs text-slate-600">Đang tải chi tiết chuyến xe...</p>
+              )}
+              {detail?.id === tItem.id && (
+                <>
+
               {/* Batches Carried */}
               <div className="space-y-2">
                 <span className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
@@ -493,7 +532,7 @@ export default function OrganizerTripsPage() {
                   {t("organizer.trips.carriedBatchesTitle")}
                 </span>
                 <div className="flex flex-wrap gap-2">
-                  {tItem.batches.map((b) => (
+                  {detail.batches.map((b) => (
                     <div key={b.id} className="p-2.5 rounded-xl bg-purple-50 border border-purple-200 text-xs flex items-center gap-3">
                       <div>
                         <div className="font-mono font-bold text-purple-900">{b.batchCode}</div>
@@ -513,7 +552,7 @@ export default function OrganizerTripsPage() {
                 </span>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {tItem.points.map((pt) => (
+                  {detail.points.map((pt) => (
                     <div key={pt.id} className="p-4 rounded-2xl border border-slate-200 bg-slate-50 space-y-3">
                       <div className="flex items-start justify-between gap-2">
                         <div>
@@ -556,7 +595,7 @@ export default function OrganizerTripsPage() {
                               <button
                                 onClick={() => {
                                   const initialDist: Record<string, { selected: boolean; quantity: number }> = {};
-                                  tItem.batches.forEach((b) => {
+                                  detail.batches.forEach((b) => {
                                     const rem =
                                       b.remainingQuantity ??
                                       Math.max(0, b.totalQuantity - (b.distributedQuantity || 0));
@@ -566,7 +605,7 @@ export default function OrganizerTripsPage() {
                                     };
                                   });
                                   setBatchDistributions(initialDist);
-                                  setRecordingPoint({ trip: tItem, point: pt });
+                                  setRecordingPoint({ trip: detail, point: pt });
                                 }}
                                 className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-semibold transition-colors flex items-center gap-1"
                               >
@@ -604,6 +643,8 @@ export default function OrganizerTripsPage() {
                   ))}
                 </div>
               </div>
+                </>
+              )}
 
               {/* Completed Trip Batch Reconciliation Banner */}
               {tItem.status === "COMPLETED" && (

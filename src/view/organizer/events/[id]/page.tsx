@@ -1,15 +1,16 @@
 "use client";
 
-import React, { useState, useEffect, useCallback, use } from "react";
+import React, { useState, useCallback, use } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/components/ui/ToastProvider";
 import { useTranslation } from "@/hooks/useTranslation";
-import { eventService, type EnrichedEvent } from "@/services/eventService";
+import { eventService } from "@/services/eventService";
+import { organizerService } from "@/services/organizerService";
+import { useOrganizerList, useOrganizerQuery } from "@/hooks/useOrganizerQuery";
+import { OrganizerLoadError, OrganizerPagination } from "@/components/ui/OrganizerLoadState";
 import { uploadService } from "@/services/uploadService";
-import { volunteerService, type EnrichedVolunteerApplication } from "@/services/volunteerService";
-import { donationService, type EnrichedDonation } from "@/services/donationService";
+import { volunteerService } from "@/services/volunteerService";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import { getCategoryLabel } from "@/lib/constants";
@@ -42,7 +43,7 @@ import {
   Save,
   UploadCloud,
 } from "lucide-react";
-import type { ItemType, Unit } from "@/types";
+import type { EventStatus } from "@/types";
 
 export default function OrganizerEventDetailPage({
   params,
@@ -52,17 +53,12 @@ export default function OrganizerEventDetailPage({
   const resolvedParams = use(params);
   const eventId = resolvedParams.id;
 
-  const router = useRouter();
-  const { user, session, activeOrganization, isOrganizer } = useAuth();
+  const { user, isOrganizer } = useAuth();
   const { showToast } = useToast();
   const { formatDate, formatDateTime } = useTranslation();
 
-  const [event, setEvent] = useState<EnrichedEvent | null>(null);
-  const [volunteers, setVolunteers] = useState<EnrichedVolunteerApplication[]>([]);
-  const [donations, setDonations] = useState<EnrichedDonation[]>([]);
   const [activeTab, setActiveTab] = useState<"volunteers" | "donations" | "info">("volunteers");
   const [volunteerStatusFilter, setVolunteerStatusFilter] = useState<string>("ALL");
-  const [isLoading, setIsLoading] = useState(true);
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
 
   // Edit Event Modal State
@@ -83,8 +79,6 @@ export default function OrganizerEventDetailPage({
   // Add Donation Need Modal State
   const [showAddNeedModal, setShowAddNeedModal] = useState(false);
   const [isAddingNeed, setIsAddingNeed] = useState(false);
-  const [itemTypes, setItemTypes] = useState<ItemType[]>([]);
-  const [units, setUnits] = useState<Unit[]>([]);
   const [newNeedForm, setNewNeedForm] = useState({
     itemTypeId: "",
     unitId: "",
@@ -92,28 +86,36 @@ export default function OrganizerEventDetailPage({
     notes: "",
   });
 
-  const loadData = useCallback(async () => {
-    setIsLoading(true);
-    try {
-      const [evt, vols, dons] = await Promise.all([
-        eventService.getById(eventId),
-        volunteerService.getByEvent(eventId),
-        donationService.getByEvent(eventId),
-      ]);
-      setEvent(evt);
-      setVolunteers(vols);
-      setDonations(dons);
-    } catch (err) {
-      console.error(err);
-      showToast("Lỗi khi tải dữ liệu chiến dịch", "error");
-    } finally {
-      setIsLoading(false);
-    }
-  }, [eventId, showToast]);
-
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
+  const actorId = user && (isOrganizer || user.systemRole === "ADMIN") ? user.id : undefined;
+  const scope = actorId ? `${actorId}:${eventId}` : null;
+  const loadWorkspace = useCallback(
+    (signal: AbortSignal) => organizerService.getEventWorkspace(eventId, signal),
+    [eventId],
+  );
+  const workspace = useOrganizerQuery(scope, loadWorkspace);
+  const workspaceData = workspace.data;
+  const event = workspaceData?.event;
+  const volunteerList = useOrganizerList(
+    actorId, eventId, organizerService.eventVolunteers, undefined, volunteerStatusFilter,
+    activeTab === "volunteers",
+  );
+  const donationList = useOrganizerList(
+    actorId, eventId, organizerService.eventDonations, undefined, undefined, activeTab === "donations",
+  );
+  const loadRequirements = useCallback(
+    (signal: AbortSignal) => organizerService.getEventRequirements(eventId, signal),
+    [eventId],
+  );
+  const requirements = useOrganizerQuery(activeTab === "info" ? scope : null, loadRequirements);
+  const loadCatalogs = useCallback(async () => {
+    const [items, units] = await Promise.all([eventService.getItemTypes(), eventService.getUnits()]);
+    return { items, units };
+  }, []);
+  const catalogs = useOrganizerQuery(showAddNeedModal ? actorId ?? null : null, loadCatalogs);
+  const itemTypes = catalogs.data?.items ?? [];
+  const units = catalogs.data?.units ?? [];
+  const itemTypeId = newNeedForm.itemTypeId || itemTypes[0]?.id;
+  const unitId = newNeedForm.unitId || units[0]?.id;
 
   // Handle Edit Image Upload
   const handleEditImageFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -137,10 +139,10 @@ export default function OrganizerEventDetailPage({
     if (!user || !event) return;
     setIsUpdatingEvent(true);
     try {
-      await eventService.update(event.id, editEventForm, user);
+      const updated = await eventService.update(event.id, editEventForm, user);
+      workspace.updateData((data) => ({ ...data, event: updated }));
       showToast("Cập nhật thông tin chiến dịch thành công!", "success");
       setShowEditEventModal(false);
-      await loadData();
     } catch (err: any) {
       showToast(err.message || "Cập nhật chiến dịch thất bại", "error");
     } finally {
@@ -149,36 +151,22 @@ export default function OrganizerEventDetailPage({
   };
 
   // Handle Open Add Need Modal
-  const handleOpenAddNeedModal = async () => {
-    try {
-      const [itList, uList] = await Promise.all([
-        eventService.getItemTypes(),
-        eventService.getUnits(),
-      ]);
-      setItemTypes(itList);
-      setUnits(uList);
-      setNewNeedForm({
-        itemTypeId: itList[0]?.id || "",
-        unitId: uList[0]?.id || "",
-        targetQuantity: 100,
-        notes: "",
-      });
-      setShowAddNeedModal(true);
-    } catch {
-      showToast("Không thể tải danh mục hiện vật", "error");
-    }
+  const handleOpenAddNeedModal = () => {
+    setNewNeedForm({ itemTypeId: "", unitId: "", targetQuantity: 100, notes: "" });
+    setShowAddNeedModal(true);
   };
 
   // Handle Add Donation Need
   const handleAddDonationNeed = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!event || !newNeedForm.itemTypeId || !newNeedForm.unitId) return;
+    if (!event || !itemTypeId || !unitId) return;
     setIsAddingNeed(true);
     try {
-      await eventService.addDonationNeed(event.id, newNeedForm);
+      await eventService.addDonationNeed(event.id, { ...newNeedForm, itemTypeId, unitId });
       showToast("Thêm nhu cầu cứu trợ thành công!", "success");
       setShowAddNeedModal(false);
-      await loadData();
+      workspace.updateData((data) => ({ ...data, needCount: data.needCount + 1 }));
+      requirements.refresh();
     } catch (err: any) {
       showToast(err.message || "Không thể thêm nhu cầu", "error");
     } finally {
@@ -193,7 +181,8 @@ export default function OrganizerEventDetailPage({
     try {
       await eventService.removeDonationNeed(event.id, needId);
       showToast("Đã xóa nhu cầu hiện vật", "info");
-      await loadData();
+      workspace.updateData((data) => ({ ...data, needCount: Math.max(0, data.needCount - 1) }));
+      requirements.updateData((data) => ({ ...data, donationNeeds: data.donationNeeds.filter((need) => need.id !== needId) }));
     } catch (err: any) {
       showToast(err.message || "Không thể xóa nhu cầu", "error");
     }
@@ -201,17 +190,26 @@ export default function OrganizerEventDetailPage({
 
   // Handle Volunteer Application Review (Approve / Reject)
   const handleReviewVolunteer = async (appId: string, status: "APPROVED" | "REJECTED") => {
-    if (!user) return;
+    if (!user || actionLoadingId) return;
     setActionLoadingId(appId);
     try {
-      await volunteerService.reviewApplication(appId, status, user);
+      const updated = await volunteerService.reviewApplication(appId, status, user);
+      volunteerList.updateData((page) => ({
+        ...page,
+        items: page.items.flatMap((row) => {
+          if (row.id !== updated.id) return [row];
+          if (volunteerStatusFilter !== "ALL" && updated.status !== volunteerStatusFilter) return [];
+          return [{ ...row, ...updated, user: updated.user ?? row.user, role: updated.role ?? row.role }];
+        }),
+      }));
+      workspace.refresh();
+      if (volunteerStatusFilter !== "ALL") volunteerList.refresh();
       showToast(
         status === "APPROVED"
           ? "Đã phê duyệt đơn đăng ký tình nguyện viên!"
           : "Đã từ chối đơn đăng ký.",
         status === "APPROVED" ? "success" : "info"
       );
-      await loadData();
     } catch (err: any) {
       showToast(err?.message || "Thao tác thất bại", "error");
     } finally {
@@ -220,12 +218,12 @@ export default function OrganizerEventDetailPage({
   };
 
   // Handle Event Status Change
-  const handleStatusChange = async (newStatus: any) => {
+  const handleStatusChange = async (newStatus: EventStatus) => {
     if (!user || !event) return;
     try {
-      await eventService.changeStatus(event.id, newStatus, user);
+      const updated = await eventService.changeStatus(event.id, newStatus, user);
+      workspace.updateData((data) => ({ ...data, event: updated }));
       showToast(`Đã chuyển trạng thái chiến dịch: ${newStatus}`, "success");
-      loadData();
     } catch (err: any) {
       showToast(err?.message || "Không thể đổi trạng thái", "error");
     }
@@ -250,7 +248,7 @@ export default function OrganizerEventDetailPage({
     );
   }
 
-  if (isLoading) {
+  if (workspace.isLoading) {
     return (
       <div className="py-24 flex flex-col items-center justify-center gap-3">
         <Loader2 className="w-8 h-8 animate-spin text-[#1F4D36]" />
@@ -259,12 +257,11 @@ export default function OrganizerEventDetailPage({
     );
   }
 
-  if (!event) {
+  if (!workspaceData || !event) {
     return (
       <div className="max-w-xl mx-auto my-16 p-8 bg-white rounded-3xl border border-[#E5E7E0] text-center space-y-4">
         <AlertCircle className="w-12 h-12 text-rose-500 mx-auto" />
-        <h2 className="text-lg font-bold text-[#1C2B24]">Không tìm thấy chiến dịch</h2>
-        <p className="text-xs text-[#5F6F66]">Chiến dịch này có thể đã bị xóa hoặc không tồn tại.</p>
+        <OrganizerLoadError error={workspace.error} retry={workspace.refresh} label="Không thể tải thông tin chiến dịch" />
         <Link
           href="/organizer/events"
           className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#1F4D36] text-white text-xs font-bold"
@@ -277,44 +274,13 @@ export default function OrganizerEventDetailPage({
   }
 
   // Ownership authorization check: Event must belong to user's activeOrganization or an organization where user is ORGANIZER (or user is system ADMIN)
-  const isOwner =
-    user.systemRole === "ADMIN" ||
-    activeOrganization?.id === event.organizationId ||
-    (session?.memberships?.some(
-      (m) => m.organization.id === event.organizationId && m.role === "ORGANIZER"
-    ) ?? false);
-
-  if (!isOwner) {
-    return (
-      <div className="max-w-xl mx-auto my-16 p-8 bg-white rounded-3xl border border-rose-200 text-center space-y-4 shadow-sm">
-        <div className="w-16 h-16 rounded-full bg-rose-50 text-rose-600 flex items-center justify-center mx-auto">
-          <Ban className="w-8 h-8" />
-        </div>
-        <h2 className="text-xl font-bold text-slate-900">Từ Chối Truy Cập (403 Forbidden)</h2>
-        <p className="text-sm text-slate-600 max-w-md mx-auto">
-          Bạn không có quyền quản lý chiến dịch này. Mỗi tài khoản Ban tổ chức chỉ được phép xem và điều phối các chiến dịch thuộc về tổ chức của mình.
-        </p>
-        <div className="pt-2">
-          <Link
-            href="/organizer/events"
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#1F4D36] hover:bg-[#163827] text-white text-xs font-bold transition shadow-sm"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            <span>Về danh sách chiến dịch của tôi</span>
-          </Link>
-        </div>
-      </div>
-    );
-  }
-
-  // Filter volunteers by status
-  const filteredVolunteers = volunteers.filter((v) => {
-    if (volunteerStatusFilter === "ALL") return true;
-    return v.status === volunteerStatusFilter;
-  });
-
-  const pendingVolunteersCount = volunteers.filter((v) => v.status === "PENDING").length;
-  const approvedVolunteersCount = volunteers.filter((v) => v.status === "APPROVED").length;
+  const counts = workspaceData.volunteerCounts;
+  const pendingVolunteersCount = counts.PENDING ?? 0;
+  const approvedVolunteersCount = counts.APPROVED ?? 0;
+  const volunteerCount = Object.values(counts).reduce((total, count) => total + count, 0);
+  const { donationCount, needCount, totalRequiredVolunteers } = workspaceData;
+  const filteredVolunteers = volunteerList.data?.items ?? [];
+  const donations = donationList.data?.items ?? [];
 
   return (
     <div className="w-full space-y-5 pb-10">
@@ -465,20 +431,20 @@ export default function OrganizerEventDetailPage({
           <div className="bg-[#FAF9F6] p-4 rounded-2xl border border-[#E5E7E0]">
             <span className="text-[11px] font-bold text-[#5F6F66] uppercase">TNV Đã duyệt</span>
             <div className="text-2xl font-black text-[#1F4D36] mt-1">
-              {approvedVolunteersCount} / {event.totalRequiredVolunteers}
+              {approvedVolunteersCount} / {totalRequiredVolunteers}
             </div>
             <p className="text-[11px] text-[#5F6F66] mt-0.5">Chỉ tiêu thực địa</p>
           </div>
 
           <div className="bg-[#FAF9F6] p-4 rounded-2xl border border-[#E5E7E0]">
             <span className="text-[11px] font-bold text-[#5F6F66] uppercase">Lượt gửi hiện vật</span>
-            <div className="text-2xl font-black text-[#F28C1B] mt-1">{donations.length}</div>
+            <div className="text-2xl font-black text-[#F28C1B] mt-1">{donationCount}</div>
             <p className="text-[11px] text-[#5F6F66] mt-0.5">Đã đăng ký chuyển về kho</p>
           </div>
 
           <div className="bg-[#FAF9F6] p-4 rounded-2xl border border-[#E5E7E0]">
             <span className="text-[11px] font-bold text-[#5F6F66] uppercase">Danh mục nhu yếu phẩm</span>
-            <div className="text-2xl font-black text-slate-800 mt-1">{event.donationNeeds.length}</div>
+            <div className="text-2xl font-black text-slate-800 mt-1">{needCount}</div>
             <p className="text-[11px] text-[#5F6F66] mt-0.5">Mặt hàng đang vận động</p>
           </div>
         </div>
@@ -496,7 +462,7 @@ export default function OrganizerEventDetailPage({
           }`}
         >
           <UserCheck className="w-4 h-4" />
-          <span>Duyệt Đơn Tình Nguyện Viên ({volunteers.length})</span>
+          <span>Duyệt Đơn Tình Nguyện Viên ({volunteerCount})</span>
           {pendingVolunteersCount > 0 && (
             <span className="w-5 h-5 rounded-full bg-amber-400 text-slate-900 text-[10px] font-black flex items-center justify-center">
               {pendingVolunteersCount}
@@ -514,7 +480,7 @@ export default function OrganizerEventDetailPage({
           }`}
         >
           <Package className="w-4 h-4" />
-          <span>Hiện Vật Tiếp Nhận ({donations.length})</span>
+          <span>Hiện Vật Tiếp Nhận ({donationCount})</span>
         </button>
 
         <button
@@ -539,15 +505,15 @@ export default function OrganizerEventDetailPage({
             <div className="flex items-center gap-1.5 overflow-x-auto text-xs">
               <span className="text-[11px] font-bold text-slate-400 mr-1">Lọc đơn:</span>
               {[
-                { key: "ALL", label: `Tất cả (${volunteers.length})` },
+                { key: "ALL", label: `Tất cả (${volunteerCount})` },
                 { key: "PENDING", label: `Chờ duyệt (${pendingVolunteersCount})` },
                 { key: "APPROVED", label: `Đã chấp thuận (${approvedVolunteersCount})` },
-                { key: "REJECTED", label: `Đã từ chối (${volunteers.filter((v) => v.status === "REJECTED").length})` },
+                { key: "REJECTED", label: `Đã từ chối (${counts.REJECTED ?? 0})` },
               ].map((f) => (
                 <button
                   key={f.key}
                   type="button"
-                  onClick={() => setVolunteerStatusFilter(f.key)}
+                  onClick={() => { volunteerList.first(); setVolunteerStatusFilter(f.key); }}
                   className={`px-3 py-1 rounded-full font-bold transition cursor-pointer ${
                     volunteerStatusFilter === f.key
                       ? "bg-[#1F4D36] text-white shadow-xs"
@@ -564,7 +530,10 @@ export default function OrganizerEventDetailPage({
             </p>
           </div>
 
-          {filteredVolunteers.length === 0 ? (
+          <OrganizerLoadError error={volunteerList.error} retry={volunteerList.refresh} />
+          {volunteerList.isLoading ? (
+            <p role="status" className="py-10 text-center text-sm text-slate-600">Đang tải dữ liệu...</p>
+          ) : volunteerList.error && !volunteerList.data ? null : filteredVolunteers.length === 0 ? (
             <div className="bg-white rounded-3xl p-12 text-center border border-[#E5E7E0] space-y-3">
               <Users className="w-12 h-12 text-slate-300 mx-auto" />
               <p className="text-sm font-semibold text-[#5F6F66]">
@@ -678,6 +647,7 @@ export default function OrganizerEventDetailPage({
               ))}
             </div>
           )}
+          <OrganizerPagination skip={volunteerList.skip} nextSkip={volunteerList.data?.nextSkip} previous={volunteerList.previous} next={volunteerList.next} isLoading={volunteerList.isLoading} />
         </div>
       )}
 
@@ -699,7 +669,10 @@ export default function OrganizerEventDetailPage({
             </Link>
           </div>
 
-          {donations.length === 0 ? (
+          <OrganizerLoadError error={donationList.error} retry={donationList.refresh} />
+          {donationList.isLoading ? (
+            <p role="status" className="py-10 text-center text-sm text-slate-600">Đang tải dữ liệu...</p>
+          ) : donationList.error && !donationList.data ? null : donations.length === 0 ? (
             <div className="bg-white rounded-3xl p-12 text-center border border-[#E5E7E0] space-y-3">
               <Package className="w-12 h-12 text-slate-300 mx-auto" />
               <p className="text-sm font-semibold text-[#5F6F66]">
@@ -765,11 +738,16 @@ export default function OrganizerEventDetailPage({
               </div>
             </div>
           )}
+          <OrganizerPagination skip={donationList.skip} nextSkip={donationList.data?.nextSkip} previous={donationList.previous} next={donationList.next} isLoading={donationList.isLoading} />
         </div>
       )}
 
       {/* TAB 3: CHỈ TIÊU & NHU CẦU */}
-      {activeTab === "info" && (
+      {activeTab === "info" && <OrganizerLoadError error={requirements.error} retry={requirements.refresh} />}
+      {activeTab === "info" && requirements.isLoading && (
+        <p role="status" className="py-10 text-center text-sm text-slate-600">Đang tải chỉ tiêu và nhu cầu...</p>
+      )}
+      {activeTab === "info" && requirements.data && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {/* Volunteer Roles */}
           <div className="bg-white rounded-3xl p-6 border border-[#E5E7E0] shadow-xs space-y-4">
@@ -779,7 +757,7 @@ export default function OrganizerEventDetailPage({
             </h3>
 
             <div className="space-y-3">
-              {event.volunteerRoles.map((role) => (
+              {requirements.data.volunteerRoles.map((role) => (
                 <div
                   key={role.id}
                   className="p-4 rounded-2xl bg-[#FAF9F6] border border-[#E5E7E0] space-y-2"
@@ -816,7 +794,7 @@ export default function OrganizerEventDetailPage({
             </div>
 
             <div className="space-y-3">
-              {event.donationNeeds.map((need) => {
+              {requirements.data.donationNeeds.map((need) => {
                 const pct =
                   need.targetQuantity > 0
                     ? Math.min(100, Math.round((need.receivedQuantity / need.targetQuantity) * 100))
@@ -1061,13 +1039,15 @@ export default function OrganizerEventDetailPage({
             </div>
 
             <form onSubmit={handleAddDonationNeed} className="space-y-4">
+              <OrganizerLoadError error={catalogs.error} retry={catalogs.refresh} label="Không thể tải danh mục hiện vật" />
+              {catalogs.isLoading && <p role="status" className="text-xs text-slate-600">Đang tải danh mục...</p>}
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
                   Loại hàng cứu trợ *
                 </label>
                 <select
                   required
-                  value={newNeedForm.itemTypeId}
+                  value={itemTypeId ?? ""}
                   onChange={(e) => setNewNeedForm({ ...newNeedForm, itemTypeId: e.target.value })}
                   className="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white"
                 >
@@ -1086,7 +1066,7 @@ export default function OrganizerEventDetailPage({
                   </label>
                   <select
                     required
-                    value={newNeedForm.unitId}
+                    value={unitId ?? ""}
                     onChange={(e) => setNewNeedForm({ ...newNeedForm, unitId: e.target.value })}
                     className="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white"
                   >
@@ -1136,7 +1116,7 @@ export default function OrganizerEventDetailPage({
                 </button>
                 <button
                   type="submit"
-                  disabled={isAddingNeed}
+                  disabled={isAddingNeed || !itemTypeId || !unitId}
                   className="px-5 py-2 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-xs font-bold shadow-sm transition flex items-center gap-1.5 cursor-pointer"
                 >
                   {isAddingNeed ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}

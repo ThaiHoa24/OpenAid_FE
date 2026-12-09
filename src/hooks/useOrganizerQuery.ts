@@ -18,6 +18,11 @@ export function useOrganizerQuery<T>(key: string | null, load: (signal: AbortSig
   const [result, setResult] = useState<QueryResult<T>>();
   const [revision, setRevision] = useState(0);
   const refresh = useCallback(() => setRevision((value) => value + 1), []);
+  const updateData = useCallback((update: (data: T) => T) => {
+    setResult((previous) => previous?.key === key && previous.data !== undefined
+      ? { ...previous, data: update(previous.data) }
+      : previous);
+  }, [key]);
 
   useEffect(() => {
     if (key === null) return;
@@ -49,6 +54,7 @@ export function useOrganizerQuery<T>(key: string | null, load: (signal: AbortSig
     error: pending ? undefined : current?.error,
     isLoading: pending && current?.data === undefined,
     refresh,
+    updateData,
   };
 }
 

@@ -24,13 +24,17 @@ export interface EnrichedDistributionPoint extends DistributionPoint {
   evidences: Evidence[];
 }
 
+export interface EnrichedTripBatch extends DonationBatch {
+  tripBatchId: string;
+}
+
 export interface EnrichedTrip extends DistributionTrip {
   event?: Event;
   organization?: Organization;
   destination?: string;
   volunteerIds?: string[];
   distributionPoints?: EnrichedDistributionPoint[];
-  batches: DonationBatch[];
+  batches: EnrichedTripBatch[];
   enrichedVolunteers: EnrichedTripVolunteer[];
   leader?: User;
   points: EnrichedDistributionPoint[];
@@ -353,9 +357,8 @@ export const tripService = {
   async updatePointStatus(
     pointId: string,
     nextStatus: DistributionPointStatus,
-    actor: User,
     note?: string
-  ): Promise<EnrichedTrip> {
+  ): Promise<Pick<DistributionPoint, "id" | "tripId" | "status" | "arrivedAt" | "distributedAt" | "skippedReason">> {
     const payload: Record<string, any> = {
       status: nextStatus,
     };
@@ -366,52 +369,17 @@ export const tripService = {
       payload.skippedReason = note.trim();
     }
 
-    const res = await apiClient.patch<any, any>(
+    return apiClient.patch(
       `/distribution/points/${pointId}/status`,
-      payload
+      payload,
     );
-
-    if (res?.tripId) {
-      const refreshedTrip = await this.getById(res.tripId);
-      if (refreshedTrip) {
-        return refreshedTrip;
-      }
-    }
-
-    return mapBeTripToEnriched(res);
   },
 
-  /**
-   * Ghi nhận kết quả phân phối quà tại điểm cứu trợ qua BE (POST /api/distribution/records)
-   * Yêu cầu tripBatchId trực tiếp để tránh race condition khi lookup batchId
-   */
-  async recordDistribution(
-    payload: {
-      tripId: string;
-      distributionPointId: string;
-      tripBatchId: string; // TripBatch ID (trip.batches[].id) - truyền trực tiếp từ UI
-      distributedQuantity: number;
-      beneficiaryCount?: number;
-      note?: string;
-      markPointDistributed?: boolean;
-    },
-    actor: User
-  ): Promise<EnrichedTrip> {
-    // 1. Post record to BE directly with tripBatchId
-    await apiClient.post<any, any>("/distribution/records", {
-      tripBatchId: payload.tripBatchId,
-      distributionPointId: payload.distributionPointId,
-      distributedQuantity: Number(payload.distributedQuantity),
-      beneficiaryCount: Number(payload.beneficiaryCount || 0),
-      notes: payload.note?.trim(),
-    });
-
-    // 2. Return fresh trip details
-    const updatedTrip = await this.getById(payload.tripId);
-    if (!updatedTrip) {
-      throw new Error("Không thể tải lại dữ liệu chuyến đi sau khi phân phối.");
-    }
-    return updatedTrip;
+  async recordDistributions(payload: {
+    distributionPointId: string;
+    items: { tripBatchId: string; distributedQuantity: number; notes?: string }[];
+    evidence: { imageUrl: string; caption?: string; privacyConfirmed: boolean };
+  }): Promise<void> {
+    await apiClient.post("/distribution/records/bulk", payload);
   },
-
 };
