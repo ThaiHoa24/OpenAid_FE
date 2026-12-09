@@ -19,7 +19,7 @@ export interface EnrichedDonation extends Donation {
   batch?: DonationBatch;
 }
 
-function mapBeDonationToEnriched(d: any): EnrichedDonation {
+export function mapBeDonationToEnriched(d: any): EnrichedDonation {
   const quantity =
     typeof d.quantity === "object"
       ? d.quantity?.toNumber?.() ?? Number(d.quantity)
@@ -109,8 +109,8 @@ export const donationService = {
   /**
    * Ban tổ chức lấy danh sách quyên góp theo sự kiện từ BE
    */
-  async getByEvent(eventId: string): Promise<EnrichedDonation[]> {
-    const res = await apiClient.get<any, any>(`/donations/event/${eventId}`);
+  async getByEvent(eventId: string, signal?: AbortSignal): Promise<EnrichedDonation[]> {
+    const res = await apiClient.get<any, any>(`/donations/event/${eventId}`, { signal });
     const items = Array.isArray(res) ? res : res?.items || [];
     return items.map(mapBeDonationToEnriched);
   },

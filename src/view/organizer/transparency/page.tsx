@@ -1,18 +1,25 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import { useState, useCallback } from "react";
 import Link from "next/link";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/components/ui/ToastProvider";
 import { useTranslation } from "@/hooks/useTranslation";
-import { eventService, type EnrichedEvent } from "@/services/eventService";
+import { useOrganizerEventOptions, useOrganizerList, useOrganizerQuery } from "@/hooks/useOrganizerQuery";
+import { OrganizerLoadError, OrganizerPagination } from "@/components/ui/OrganizerLoadState";
+import { organizerService } from "@/services/organizerService";
 import { transparencyService, type EnrichedEvidence } from "@/services/transparencyService";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import type { TransparencyLog } from "@/types";
 import { 
   ShieldCheck, Image as ImageIcon, CheckCircle2, 
   XCircle, Clock, Eye, AlertCircle, Loader2, Filter, History 
 } from "lucide-react";
+
+const reviewStatuses = {
+  PENDING_REVIEW: "PENDING",
+  APPROVED_PUBLIC: "APPROVED",
+  REJECTED_PUBLIC: "REJECTED",
+} as const;
 
 export default function OrganizerTransparencyPage() {
   const { user, activeOrganization, isOrganizer } = useAuth();
@@ -20,53 +27,35 @@ export default function OrganizerTransparencyPage() {
   const { t, formatDate, formatDateTime } = useTranslation();
 
   const [activeTab, setActiveTab] = useState<"EVIDENCE" | "LOGS">("EVIDENCE");
-  const [events, setEvents] = useState<EnrichedEvent[]>([]);
-  const [selectedEventId, setSelectedEventId] = useState<string>("");
-  const [evidences, setEvidences] = useState<EnrichedEvidence[]>([]);
-  const [logs, setLogs] = useState<TransparencyLog[]>([]);
-  const [filterStatus, setFilterStatus] = useState<string>("ALL");
-  const [isLoading, setIsLoading] = useState(true);
+  const [filterStatus, setFilterStatus] = useState<"ALL" | keyof typeof reviewStatuses>("ALL");
   const [previewPhoto, setPreviewPhoto] = useState<EnrichedEvidence | null>(null);
+  const organizationId = activeOrganization?.id;
+  const organizationKey = user?.id && organizationId ? `${user.id}:${organizationId}` : null;
+  const [selection, setSelection] = useState({ organizationKey: null as string | null, eventId: "" });
+  const selectedEventId = selection.organizationKey === organizationKey ? selection.eventId : "";
 
-  const loadData = useCallback(async () => {
-    if (!activeOrganization) {
-      setIsLoading(false);
-      return;
-    }
-    setIsLoading(true);
-    try {
-      const orgEvents = await eventService.getAll({
-        organizationId: activeOrganization.id,
-        includeDrafts: true,
-      });
-      setEvents(orgEvents);
-      const effectiveEventId = selectedEventId || orgEvents[0]?.id || "";
-      if (!selectedEventId && effectiveEventId) {
-        setSelectedEventId(effectiveEventId);
-      }
+  const eventOptions = useOrganizerEventOptions(user?.id, organizationId);
+  const events = eventOptions.data ?? [];
+  const evidenceList = useOrganizerList(
+    user?.id,
+    organizationId,
+    organizerService.evidence,
+    selectedEventId,
+    filterStatus === "ALL" ? undefined : reviewStatuses[filterStatus],
+    !!selectedEventId && activeTab === "EVIDENCE",
+  );
+  const filteredEvidences = evidenceList.data?.items ?? [];
+  const counts = evidenceList.data?.counts;
 
-      const [evList, logList] = await Promise.all([
-        transparencyService.getEvidences({
-          organizationId: activeOrganization.id,
-          eventId: effectiveEventId || undefined,
-        }),
-        transparencyService.getLogs({
-          organizationId: activeOrganization.id,
-          eventId: effectiveEventId || undefined,
-        }),
-      ]);
-      setEvidences(evList);
-      setLogs(logList);
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setIsLoading(false);
-    }
-  }, [activeOrganization, selectedEventId]);
-
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
+  const loadLogs = useCallback(
+    (signal: AbortSignal) => organizerService.getEventLogs(selectedEventId, signal),
+    [selectedEventId],
+  );
+  const logsQuery = useOrganizerQuery(
+    organizationKey && selectedEventId && activeTab === "LOGS" ? `${organizationKey}:${selectedEventId}` : null,
+    loadLogs,
+  );
+  const logs = logsQuery.data ?? [];
 
   const handleReviewEvidence = async (evidenceId: string, approvePublic: boolean) => {
     if (!user) return;
@@ -80,7 +69,7 @@ export default function OrganizerTransparencyPage() {
         approvePublic ? t("common.saveSuccess") : t("common.updateSuccess"),
         approvePublic ? "success" : "info"
       );
-      loadData();
+      evidenceList.refresh();
     } catch (err: any) {
       showToast(err.message || t("common.networkError"), "error");
     }
@@ -104,11 +93,6 @@ export default function OrganizerTransparencyPage() {
     );
   }
 
-  const filteredEvidences = evidences.filter((ev) => {
-    if (filterStatus === "ALL") return true;
-    return ev.status === filterStatus;
-  });
-
   return (
     <div className="w-full space-y-6 animate-fadeIn pb-12">
       {/* Header */}
@@ -125,19 +109,22 @@ export default function OrganizerTransparencyPage() {
 
         {/* Tab switch & Event selector */}
         <div className="flex flex-wrap items-center gap-3">
-          {events.length > 0 && (
-            <select
-              value={selectedEventId}
-              onChange={(e) => setSelectedEventId(e.target.value)}
-              className="px-3 py-1.5 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            >
-              {events.map((ev) => (
-                <option key={ev.id} value={ev.id}>
-                  {ev.title}
-                </option>
-              ))}
-            </select>
-          )}
+          <select
+            aria-label="Chọn chiến dịch"
+            value={selectedEventId}
+            onChange={(event) => {
+              evidenceList.first();
+              setSelection({ organizationKey, eventId: event.target.value });
+              setPreviewPhoto(null);
+            }}
+            aria-busy={eventOptions.isLoading}
+            className="px-3 py-1.5 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          >
+            <option value="">Chọn chiến dịch</option>
+            {events.map((event) => (
+              <option key={event.id} value={event.id}>{event.title}</option>
+            ))}
+          </select>
           <div className="flex items-center gap-1.5 p-1 bg-slate-100 rounded-xl">
           <button
             onClick={() => setActiveTab("EVIDENCE")}
@@ -146,7 +133,7 @@ export default function OrganizerTransparencyPage() {
             }`}
           >
             <ImageIcon className="w-4 h-4 text-indigo-600" />
-            {t("organizer.transparency.tabEvidence", { count: evidences.length })}
+            Bằng chứng
           </button>
           <button
             onClick={() => setActiveTab("LOGS")}
@@ -155,25 +142,26 @@ export default function OrganizerTransparencyPage() {
             }`}
           >
             <History className="w-4 h-4 text-emerald-600" />
-            {t("organizer.transparency.tabLogs", { count: logs.length })}
+            Nhật ký
           </button>
           </div>
         </div>
       </div>
 
-      {activeTab === "EVIDENCE" ? (
+      <OrganizerLoadError error={eventOptions.error} retry={eventOptions.refresh} label="Không thể tải danh sách chiến dịch" />
+      {selectedEventId && (activeTab === "EVIDENCE" ? (
         <div className="space-y-6">
           {/* Status filter tabs */}
           <div className="flex items-center gap-2 border-b border-slate-200 pb-2 overflow-x-auto text-xs">
-            {[
-              { key: "ALL", label: `${t("organizer.transparency.tabs.all")} (${evidences.length})` },
-              { key: "PENDING_REVIEW", label: `${t("organizer.transparency.tabs.pending")} (${evidences.filter(e => e.status === "PENDING_REVIEW").length})` },
-              { key: "APPROVED_PUBLIC", label: `${t("organizer.transparency.tabs.approved")} (${evidences.filter(e => e.status === "APPROVED_PUBLIC").length})` },
-              { key: "REJECTED_PUBLIC", label: `${t("organizer.transparency.tabs.rejected")} (${evidences.filter(e => e.status === "REJECTED_PUBLIC").length})` },
-            ].map((tab) => (
+            {([
+              { key: "ALL", label: `${t("organizer.transparency.tabs.all")}` },
+              { key: "PENDING_REVIEW", label: `${t("organizer.transparency.tabs.pending")}${counts ? " (" + (counts.PENDING ?? 0) + ")" : ""}` },
+              { key: "APPROVED_PUBLIC", label: `${t("organizer.transparency.tabs.approved")}${counts ? " (" + (counts.APPROVED ?? 0) + ")" : ""}` },
+              { key: "REJECTED_PUBLIC", label: `${t("organizer.transparency.tabs.rejected")}${counts ? " (" + (counts.REJECTED ?? 0) + ")" : ""}` },
+            ] as const).map((tab) => (
               <button
                 key={tab.key}
-                onClick={() => setFilterStatus(tab.key)}
+                onClick={() => { evidenceList.first(); setFilterStatus(tab.key); }}
                 className={`px-3 py-1.5 rounded-lg font-medium transition-colors whitespace-nowrap ${
                   filterStatus === tab.key
                     ? "bg-indigo-600 text-white shadow-sm"
@@ -186,7 +174,8 @@ export default function OrganizerTransparencyPage() {
           </div>
 
           {/* Evidence Grid */}
-          {isLoading ? (
+          <OrganizerLoadError error={evidenceList.error} retry={evidenceList.refresh} />
+          {evidenceList.isLoading ? (
             <div className="py-16 flex justify-center items-center text-slate-500 gap-2">
               <Loader2 className="w-5 h-5 animate-spin text-indigo-600" />
               <span className="text-xs">{t("common.loading")}</span>
@@ -284,7 +273,7 @@ export default function OrganizerTransparencyPage() {
                 </div>
               ))}
             </div>
-          ) : (
+          ) : evidenceList.error ? null : (
             <div className="bg-white rounded-2xl p-12 text-center border border-dashed border-slate-200">
               <ImageIcon className="w-10 h-10 text-slate-300 mx-auto mb-2" />
               <h3 className="text-sm font-semibold text-slate-700">{t("organizer.transparency.noEvidences")}</h3>
@@ -293,10 +282,13 @@ export default function OrganizerTransparencyPage() {
               </p>
             </div>
           )}
+          <OrganizerPagination skip={evidenceList.skip} nextSkip={evidenceList.data?.nextSkip} previous={evidenceList.previous} next={evidenceList.next} isLoading={evidenceList.isLoading} />
         </div>
       ) : (
-        /* Logs Tab */
-        <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm overflow-hidden">
+        <>
+        <OrganizerLoadError error={logsQuery.error} retry={logsQuery.refresh} />
+        {logsQuery.isLoading && <p role="status" className="py-8 text-center text-xs text-slate-500">{t("common.loading")}</p>}
+        {logsQuery.data && <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs text-slate-600">
               <thead className="bg-slate-50 text-slate-700 uppercase font-semibold border-b border-slate-200">
@@ -309,6 +301,9 @@ export default function OrganizerTransparencyPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 font-medium">
+                {logs.length === 0 && (
+                  <tr><td colSpan={5} className="py-8 text-center text-xs text-slate-500">Chưa có nhật ký.</td></tr>
+                )}
                 {logs.map((l) => (
                   <tr key={l.id} className="hover:bg-slate-50/50">
                     <td className="py-3.5 px-4 whitespace-nowrap text-slate-500">
@@ -334,8 +329,9 @@ export default function OrganizerTransparencyPage() {
               </tbody>
             </table>
           </div>
-        </div>
-      )}
+        </div>}
+        </>
+      ))}
 
       {/* Photo Preview Modal */}
       {previewPhoto && (

@@ -1,13 +1,14 @@
 "use client";
 
-import React, { useState, useEffect, useCallback, useMemo } from "react";
+import { useCallback, useState } from "react";
 import Link from "next/link";
 import { useAuth } from "@/hooks/useAuth";
 import { useTranslation } from "@/hooks/useTranslation";
-import { eventService, type EnrichedEvent } from "@/services/eventService";
-import { dashboardService, type EventDashboardResponse } from "@/services/dashboardService";
-import { batchService, type EnrichedBatch } from "@/services/batchService";
-import { tripService, type EnrichedTrip } from "@/services/tripService";
+import { useOrganizerEventOptions, useOrganizerQuery } from "@/hooks/useOrganizerQuery";
+import { OrganizerLoadError } from "@/components/ui/OrganizerLoadState";
+import { useToast } from "@/components/ui/ToastProvider";
+import { organizerService } from "@/services/organizerService";
+import { dashboardService } from "@/services/dashboardService";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import {
   Building2,
@@ -32,139 +33,56 @@ export default function OrganizerDashboardPage() {
   const { user, activeOrganization, isOrganizer } = useAuth();
   const { t } = useTranslation();
 
-  const [events, setEvents] = useState<EnrichedEvent[]>([]);
-  const [selectedEventId, setSelectedEventId] = useState<string>("");
-  const [dashboardData, setDashboardData] = useState<EventDashboardResponse | null>(null);
-  const [allBatches, setAllBatches] = useState<EnrichedBatch[]>([]);
-  const [allTrips, setAllTrips] = useState<EnrichedTrip[]>([]);
-  const [hasLoaded, setHasLoaded] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const organizationId = activeOrganization?.id;
+  const organizationKey = user?.id && organizationId ? `${user.id}:${organizationId}` : null;
+  const [selection, setSelection] = useState({ organizationKey: null as string | null, eventId: "" });
+  const selectedEventId = selection.organizationKey === organizationKey ? selection.eventId : "";
   const [searchQuery, setSearchQuery] = useState("");
-  const [isLoading, setIsLoading] = useState(true);
+  const [exporting, setExporting] = useState(false);
+  const { showToast } = useToast();
 
-  const loadData = useCallback(async () => {
-    if (!activeOrganization) {
-      setIsLoading(false);
-      return;
-    }
-    setIsLoading(true);
-    setLoadError(null);
-    try {
-      const evList = await eventService.getAll({
-        organizationId: activeOrganization.id,
-        includeDrafts: true,
-      });
-
-      setEvents(evList);
-
-      const targetEventId = evList.length > 0 ? evList[0].id : "";
-      setSelectedEventId(targetEventId);
-
-      const [batchesData, tripsData, dData] = await Promise.all([
-        batchService
-          .getByOrganization(activeOrganization.id, undefined, evList)
-          .catch(() => [] as EnrichedBatch[]),
-        tripService
-          .getByOrganization(activeOrganization.id, undefined, evList)
-          .catch(() => [] as EnrichedTrip[]),
-        targetEventId
-          ? dashboardService.getEventDashboard(targetEventId).catch(() => null)
-          : Promise.resolve(null),
-      ]);
-
-      setAllBatches(batchesData);
-      setAllTrips(tripsData);
-      setDashboardData(dData);
-      setHasLoaded(true);
-    } catch (err: any) {
-      console.error(err);
-      setLoadError(
-        err?.message ||
-          "Không thể tải dữ liệu bàn điều phối từ máy chủ. Vui lòng thử lại."
-      );
-    } finally {
-      setIsLoading(false);
-    }
-  }, [activeOrganization]);
-
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
-
-  const handleSelectEvent = useCallback(async (nextEventId: string) => {
-    setSelectedEventId(nextEventId);
-    if (!nextEventId) {
-      setDashboardData(null);
-      return;
-    }
-    try {
-      const dData = await dashboardService.getEventDashboard(nextEventId);
-      setDashboardData(dData);
-    } catch {
-      setDashboardData(null);
-    }
-  }, []);
-
-  const summary = useMemo(() => {
-    if (!hasLoaded) return null;
-
-    const itemMetrics = (dashboardData?.donationNeeds || []).map((dn: any) => ({
-      itemType: dn.itemType,
-      unit: dn.unit,
-      needed: Number(dn.targetQuantity ?? 0),
-      pledged: Number(dn.pledgedQuantity ?? 0),
-      received: Number(dn.receivedQuantity ?? 0),
-      available: Number(dn.availableQuantity ?? 0),
-      reserved: Number(dn.reservedQuantity ?? 0),
-      distributed: Number(dn.distributedQuantity ?? 0),
-      lost: Number(dn.lostQuantity ?? 0),
+  const eventOptions = useOrganizerEventOptions(user?.id, organizationId);
+  const events = eventOptions.data ?? [];
+  const loadSummary = useCallback(
+    (signal: AbortSignal) => organizerService.getSummary(organizationId!, signal),
+    [organizationId],
+  );
+  const overview = useOrganizerQuery(organizationKey, loadSummary);
+  const summary = overview.data;
+  const loadEvent = useCallback(
+    (signal: AbortSignal) => dashboardService.getEventDashboard(selectedEventId, signal),
+    [selectedEventId],
+  );
+  const eventQuery = useOrganizerQuery(
+    organizationKey && selectedEventId ? `${organizationKey}:${selectedEventId}` : null,
+    loadEvent,
+  );
+  const dashboardData = eventQuery.data;
+  const searchTerm = searchQuery.trim().toLowerCase();
+  const filteredMetrics = (dashboardData?.donationNeeds ?? [])
+    .filter((item) => item.itemType.toLowerCase().includes(searchTerm))
+    .map((item) => ({
+      itemType: item.itemType,
+      unit: item.unit,
+      needed: Number(item.targetQuantity ?? 0),
+      pledged: Number(item.pledgedQuantity ?? 0),
+      received: Number(item.receivedQuantity ?? 0),
+      available: Number(item.availableQuantity ?? 0),
+      reserved: Number(item.reservedQuantity ?? 0),
+      distributed: Number(item.distributedQuantity ?? 0),
     }));
 
-    return {
-      eventsCount: events.length,
-      publishedEventsCount: events.filter((e) => e.status === "PUBLISHED").length,
-      donationsReceived: dashboardData?.stats?.donationsCount ?? 0,
-      donationsPending: (dashboardData?.stats as any)?.pendingDonationsCount ?? 0,
-      batchesTotal: dashboardData?.stats?.batchesCount ?? allBatches.length,
-      batchesReady: allBatches.filter((b) => b.status === "READY").length,
-      tripsTotal: dashboardData?.stats?.tripsCount ?? allTrips.length,
-      tripsInTransit: allTrips.filter((t) => t.status === "IN_TRANSIT").length,
-      volunteersActive: dashboardData?.stats?.applicationsCount ?? 0,
-      volunteersPending: (dashboardData?.stats as any)?.pendingApplicationsCount ?? 0,
-      evidencesPendingReview: (dashboardData?.stats as any)?.pendingEvidencesCount ?? 0,
-      itemMetrics,
-    };
-  }, [hasLoaded, events, allBatches, allTrips, dashboardData]);
-
-  const readyBatches = useMemo(
-    () =>
-      allBatches
-        .filter((b) => b.status === "READY" || b.status === "ASSIGNED")
-        .slice(0, 4),
-    [allBatches]
-  );
-
-  const activeTrips = useMemo(
-    () =>
-      allTrips
-        .filter(
-          (t) =>
-            t.status === "IN_TRANSIT" ||
-            t.status === "PREPARING" ||
-            t.status === "SCHEDULED"
-        )
-        .slice(0, 4),
-    [allTrips]
-  );
-
-  const filteredMetrics = useMemo(() => {
-    if (!summary?.itemMetrics) return [];
-    if (!searchQuery.trim()) return summary.itemMetrics;
-    const q = searchQuery.toLowerCase().trim();
-    return summary.itemMetrics.filter((m: any) =>
-      m.itemType.toLowerCase().includes(q)
-    );
-  }, [summary, searchQuery]);
+  const exportReport = async (format: "csv" | "excel" | "pdf") => {
+    if (!selectedEventId || exporting) return;
+    setExporting(true);
+    try {
+      await dashboardService.exportEventReport(selectedEventId, format);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Không thể xuất báo cáo.", "error");
+    } finally {
+      setExporting(false);
+    }
+  };
 
   if (!user || (!isOrganizer && user.systemRole !== "ADMIN")) {
     return (
@@ -187,10 +105,10 @@ export default function OrganizerDashboardPage() {
   }
 
   // Count total pending actionable items
-  const pendingEvidences = summary?.evidencesPendingReview || 0;
-  const pendingDonations = summary?.donationsPending || 0;
-  const pendingVolunteers = summary?.volunteersPending || 0;
-  const readyBatchCount = summary?.batchesReady || 0;
+  const pendingEvidences = summary?.pendingEvidencesCount || 0;
+  const pendingDonations = summary?.pendingDonationsCount || 0;
+  const pendingVolunteers = summary?.pendingApplicationsCount || 0;
+  const readyBatchCount = summary?.readyBatchesCount || 0;
   const totalPendingActions =
     pendingEvidences + pendingDonations + pendingVolunteers + readyBatchCount;
 
@@ -244,90 +162,61 @@ export default function OrganizerDashboardPage() {
         </div>
       </div>
 
-      {isLoading ? (
-        <div className="py-20 flex flex-col justify-center items-center text-slate-500 gap-2">
-          <Loader2 className="w-7 h-7 animate-spin text-[#1F4D36]" />
-          <span className="text-xs font-medium text-slate-600">
-            {t("common.loading")}
-          </span>
-        </div>
-      ) : summary ? (
-        <>
-          {/* Real-time Campaign Live Stats Selector */}
-          <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/80 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-xl bg-emerald-50 text-[#1F4D36] flex items-center justify-center shrink-0 border border-emerald-200">
-                <Calendar className="w-5 h-5" />
+      <div className="space-y-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs sm:p-5">
+        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+          <label htmlFor="dashboard-event" className="flex items-center gap-3 text-xs font-bold text-slate-900">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 text-[#1F4D36]">
+              <Calendar className="h-5 w-5" />
+            </span>
+            Dữ liệu kiểm toán theo chiến dịch cứu trợ
+          </label>
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              id="dashboard-event"
+              value={selectedEventId}
+              onChange={(event) => {
+                setSelection({ organizationKey, eventId: event.target.value });
+                setSearchQuery("");
+              }}
+              aria-busy={eventOptions.isLoading}
+              className="min-w-52 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            >
+              <option value="">Chọn chiến dịch</option>
+              {events.map((event) => (
+                <option key={event.id} value={event.id}>{event.title} ({event.status})</option>
+              ))}
+            </select>
+            {selectedEventId && (
+              <div className="flex items-center gap-1.5">
+                {(["csv", "excel", "pdf"] as const).map((format) => (
+                  <button key={format} type="button" disabled={exporting} onClick={() => void exportReport(format)}
+                    className="rounded-xl bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-200 disabled:opacity-50">
+                    Xuất {format === "excel" ? "Excel" : format.toUpperCase()}
+                  </button>
+                ))}
               </div>
-              <div>
-                <span className="text-xs font-bold text-slate-900 block">
-                  Dữ liệu kiểm toán theo chiến dịch cứu trợ:
-                </span>
-                <span className="text-[11px] text-slate-500 block">
-                  {dashboardData ? `Đang hiển thị thống kê cho: "${dashboardData.eventTitle}"` : "Chọn một chiến dịch để xem chi tiết"}
-                </span>
-              </div>
-            </div>
-
-            {events.length > 0 ? (
-              <div className="flex flex-wrap items-center gap-2">
-                <select
-                  value={selectedEventId}
-                  onChange={(e) => handleSelectEvent(e.target.value)}
-                  className="px-3.5 py-2 border border-slate-300 rounded-xl text-xs font-bold text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 shadow-xs"
-                >
-                  {events.map((ev) => (
-                    <option key={ev.id} value={ev.id}>
-                      {ev.title} ({ev.status})
-                    </option>
-                  ))}
-                </select>
-                {selectedEventId && (
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        dashboardService.exportEventReport(selectedEventId, "csv")
-                      }
-                      className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold transition-colors cursor-pointer"
-                      title="Xuất báo cáo nghiệm thu CSV (REP-01)"
-                    >
-                      Xuất CSV
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        dashboardService.exportEventReport(selectedEventId, "excel")
-                      }
-                      className="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-[#1F4D36] border border-emerald-200 text-xs font-semibold transition-colors cursor-pointer"
-                      title="Xuất báo cáo nghiệm thu Excel (REP-01)"
-                    >
-                      Xuất Excel
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        dashboardService.exportEventReport(selectedEventId, "pdf")
-                      }
-                      className="px-3 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 text-xs font-semibold transition-colors cursor-pointer"
-                      title="In / Lưu PDF báo cáo nghiệm thu (REP-01)"
-                    >
-                      Xuất PDF
-                    </button>
-                  </div>
-                )}
-                {dashboardData && (
-                  <span className="text-[11px] font-bold text-emerald-800 bg-emerald-100/70 px-3 py-1.5 rounded-xl border border-emerald-200 flex items-center gap-1.5 shrink-0">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                    <span>Live Audit BE</span>
-                  </span>
-                )}
-              </div>
-            ) : (
-              <span className="text-xs text-slate-400 italic">Chưa có chiến dịch nào được tạo.</span>
             )}
           </div>
+        </div>
+        <OrganizerLoadError error={eventOptions.error} retry={eventOptions.refresh} label="Không thể tải danh sách chiến dịch" />
+        <OrganizerLoadError error={eventQuery.error} retry={eventQuery.refresh} label="Không thể tải thống kê chiến dịch" />
+        {eventQuery.isLoading && <p role="status" className="text-xs text-slate-500">Đang tải thống kê chiến dịch...</p>}
+        {dashboardData && (
+          <p className="text-xs text-slate-600">
+            <strong>{dashboardData.eventTitle}</strong> · {dashboardData.stats.donationsCount} phiếu quyên góp · {dashboardData.stats.batchesCount} lô hàng · {dashboardData.stats.tripsCount} chuyến xe · {dashboardData.stats.applicationsCount} đơn tình nguyện
+          </p>
+        )}
+      </div>
 
+      <OrganizerLoadError error={overview.error} retry={overview.refresh} label="Không thể tải tổng quan tổ chức" />
+      {overview.isLoading && (
+        <div role="status" className="flex items-center justify-center gap-2 py-12 text-slate-600">
+          <Loader2 className="h-6 w-6 animate-spin text-[#1F4D36]" />
+          <span className="text-xs">{t("common.loading")}</span>
+        </div>
+      )}
+      {summary && (
+        <>
           {/* 2. Key Metrics Grid (4 thẻ tương tác cốt lõi theo dòng chảy điều phối) */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
             {/* Card 1: Chiến dịch */}
@@ -369,7 +258,7 @@ export default function OrganizerDashboardPage() {
               </div>
               <div>
                 <div className="text-2xl font-bold text-slate-900">
-                  {summary.donationsReceived}
+                  {summary.donationsCount}
                 </div>
                 <div className="text-[11px] text-slate-500 mt-1 flex items-center justify-between">
                   <span
@@ -399,7 +288,7 @@ export default function OrganizerDashboardPage() {
               </div>
               <div>
                 <div className="text-2xl font-bold text-slate-900">
-                  {summary.batchesTotal}
+                  {summary.batchesCount}
                 </div>
                 <div className="text-[11px] text-slate-500 mt-1 flex items-center justify-between">
                   <span
@@ -429,18 +318,18 @@ export default function OrganizerDashboardPage() {
               </div>
               <div>
                 <div className="text-2xl font-bold text-slate-900">
-                  {summary.tripsTotal}
+                  {summary.tripsCount}
                 </div>
                 <div className="text-[11px] text-slate-500 mt-1 flex items-center justify-between">
                   <span
                     className={
-                      summary.tripsInTransit > 0
+                      summary.tripsInTransitCount > 0
                         ? "text-sky-700 font-semibold"
                         : ""
                     }
                   >
                     {t("organizer.dashboard.statTripsMoving", {
-                      count: summary.tripsInTransit,
+                      count: summary.tripsInTransitCount,
                     })}
                   </span>
                   <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-sky-700 transition-colors" />
@@ -562,7 +451,10 @@ export default function OrganizerDashboardPage() {
             )}
           </div>
 
-          {/* 4. Supply Chain Fulfillment Pipeline (Tiến độ tiếp nhận & phân phối trực quan) */}
+        </>
+      )}
+
+      {dashboardData && (
           <div className="bg-white rounded-2xl p-5 sm:p-6 border border-slate-200/80 shadow-xs space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
@@ -705,8 +597,9 @@ export default function OrganizerDashboardPage() {
               </div>
             )}
           </div>
+      )}
 
-          {/* 5. Khối Hoạt Động Điều Phối Thực Chiến (Thay thế 6 card trùng lặp thừa ở đáy) */}
+      {summary && (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
             {/* Cột 1: Lô Hàng Sẵn Sàng Bốc Xếp */}
             <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs flex flex-col justify-between space-y-3">
@@ -728,8 +621,8 @@ export default function OrganizerDashboardPage() {
                 </div>
 
                 <div className="mt-3 space-y-2">
-                  {readyBatches.length > 0 ? (
-                    readyBatches.map((batch) => (
+                  {summary.readyBatches.length > 0 ? (
+                    summary.readyBatches.map((batch) => (
                       <div
                         key={batch.id}
                         className="p-3 rounded-xl bg-slate-50/70 border border-slate-200/60 flex items-center justify-between gap-3 hover:bg-slate-50 transition-colors"
@@ -737,14 +630,14 @@ export default function OrganizerDashboardPage() {
                         <div className="min-w-0">
                           <div className="flex items-center gap-2">
                             <span className="text-xs font-bold text-slate-900 truncate">
-                              {batch.name || batch.batchCode}
+                              {batch.batchCode} - {batch.itemType.name}
                             </span>
                             <StatusBadge status={batch.status} />
                           </div>
                           <div className="text-[11px] text-slate-500 mt-0.5 truncate">
                             {batch.event?.title || "Chiến dịch"} •{" "}
                             <span className="font-semibold text-slate-700">
-                              {batch.totalQuantity} {batch.unit}
+                              {Number(batch.quantity)} {batch.unit.name}
                             </span>
                           </div>
                         </div>
@@ -765,7 +658,7 @@ export default function OrganizerDashboardPage() {
               </div>
 
               <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-                <span>Tổng số: {summary.batchesTotal} lô hàng</span>
+                <span>Tổng số: {summary.batchesCount} lô hàng</span>
                 <Link
                   href="/organizer/batches"
                   className="font-semibold text-purple-700 hover:underline flex items-center gap-1"
@@ -796,8 +689,8 @@ export default function OrganizerDashboardPage() {
                 </div>
 
                 <div className="mt-3 space-y-2">
-                  {activeTrips.length > 0 ? (
-                    activeTrips.map((trip) => (
+                  {summary.activeTrips.length > 0 ? (
+                    summary.activeTrips.map((trip) => (
                       <div
                         key={trip.id}
                         className="p-3 rounded-xl bg-slate-50/70 border border-slate-200/60 flex items-center justify-between gap-3 hover:bg-slate-50 transition-colors"
@@ -805,7 +698,7 @@ export default function OrganizerDashboardPage() {
                         <div className="min-w-0">
                           <div className="flex items-center gap-2">
                             <span className="text-xs font-bold text-slate-900 truncate">
-                              {trip.tripCode}: {trip.name}
+                              {trip.tripCode}{trip.vehicle ? ' - ' + trip.vehicle : ''}
                             </span>
                             <StatusBadge status={trip.status} />
                           </div>
@@ -814,7 +707,7 @@ export default function OrganizerDashboardPage() {
                             <span>•</span>
                             <span className="flex items-center gap-0.5">
                               <MapPin className="w-3 h-3 text-slate-400" />
-                              {trip.points?.length || 0} điểm phát
+                              {trip._count.points} điểm phát
                             </span>
                           </div>
                         </div>
@@ -835,7 +728,7 @@ export default function OrganizerDashboardPage() {
               </div>
 
               <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-                <span>Tổng số: {summary.tripsTotal} chuyến xe</span>
+                <span>Tổng số: {summary.tripsCount} chuyến xe</span>
                 <Link
                   href="/organizer/trips"
                   className="font-semibold text-sky-700 hover:underline flex items-center gap-1"
@@ -846,23 +739,7 @@ export default function OrganizerDashboardPage() {
               </div>
             </div>
           </div>
-        </>
-      ) : loadError ? (
-        <div className="bg-white rounded-2xl p-8 border border-rose-200/80 shadow-xs text-center space-y-3">
-          <AlertCircle className="w-8 h-8 text-rose-500 mx-auto" />
-          <div className="text-sm font-bold text-slate-900">
-            Không thể tải dữ liệu bàn điều phối
-          </div>
-          <p className="text-xs text-slate-500 max-w-md mx-auto">{loadError}</p>
-          <button
-            type="button"
-            onClick={() => loadData()}
-            className="px-4 py-2 bg-[#1F4D36] hover:bg-[#153826] text-white rounded-xl text-xs font-semibold transition-colors cursor-pointer"
-          >
-            Thử lại
-          </button>
-        </div>
-      ) : null}
+      )}
     </div>
   );
 }

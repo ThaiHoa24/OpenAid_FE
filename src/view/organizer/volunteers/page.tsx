@@ -1,12 +1,14 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState } from "react";
 import Link from "next/link";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/components/ui/ToastProvider";
 import { useTranslation } from "@/hooks/useTranslation";
 import { volunteerService, type EnrichedVolunteerApplication } from "@/services/volunteerService";
-import { eventService, type EnrichedEvent } from "@/services/eventService";
+import { useOrganizerEventOptions, useOrganizerList } from "@/hooks/useOrganizerQuery";
+import { organizerService } from "@/services/organizerService";
+import { OrganizerLoadError, OrganizerPagination } from "@/components/ui/OrganizerLoadState";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { 
   HandHeart, UserCheck, XCircle, CheckCircle2, 
@@ -18,35 +20,17 @@ export default function OrganizerVolunteersPage() {
   const { showToast } = useToast();
   const { t, formatDate, formatDateTime } = useTranslation();
 
-  const [applications, setApplications] = useState<EnrichedVolunteerApplication[]>([]);
-  const [events, setEvents] = useState<EnrichedEvent[]>([]);
   const [selectedEventId, setSelectedEventId] = useState<string>("ALL");
   const [filterStatus, setFilterStatus] = useState<string>("ALL");
-  const [isLoading, setIsLoading] = useState(true);
 
-  const loadData = useCallback(async () => {
-    if (!activeOrganization) {
-      setIsLoading(false);
-      return;
-    }
-    setIsLoading(true);
-    try {
-      const [apps, evs] = await Promise.all([
-        volunteerService.getByOrganization(activeOrganization.id, selectedEventId),
-        eventService.getAll({ organizationId: activeOrganization.id, includeDrafts: true }),
-      ]);
-      setApplications(apps);
-      setEvents(evs);
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setIsLoading(false);
-    }
-  }, [activeOrganization, selectedEventId]);
-
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
+  const organizationId = activeOrganization?.id;
+  const eventOptions = useOrganizerEventOptions(user?.id, organizationId);
+  const events = eventOptions.data ?? [];
+  const list = useOrganizerList(user?.id, organizationId, organizerService.volunteers, selectedEventId, filterStatus);
+  const { isLoading, refresh: loadData } = list;
+  const filteredApplications = list.data?.items ?? [];
+  const counts = list.data?.counts;
+  const countLabel = (status?: string) => counts ? ` (${status ? counts[status] ?? 0 : Object.values(counts).reduce((sum, count) => sum + count, 0)})` : "";
 
   const handleReview = async (applicationId: string, status: "APPROVED" | "REJECTED") => {
     if (!user) return;
@@ -80,12 +64,6 @@ export default function OrganizerVolunteersPage() {
     );
   }
 
-  const filteredApplications = applications.filter((app) => {
-    if (selectedEventId !== "ALL" && app.eventId !== selectedEventId) return false;
-    if (filterStatus !== "ALL" && app.status !== filterStatus) return false;
-    return true;
-  });
-
   return (
     <div className="w-full space-y-6 animate-fadeIn pb-12">
       {/* Header */}
@@ -105,7 +83,7 @@ export default function OrganizerVolunteersPage() {
           <Filter className="w-4 h-4 text-slate-400" />
           <select
             value={selectedEventId}
-            onChange={(e) => setSelectedEventId(e.target.value)}
+            onChange={(e) => { list.first(); setSelectedEventId(e.target.value); }}
             className="px-3 py-2 border border-slate-300 rounded-xl text-xs font-medium text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 shadow-sm"
           >
             <option value="ALL">{t("organizer.volunteers.filterAllEvents")} ({events.length})</option>
@@ -121,14 +99,14 @@ export default function OrganizerVolunteersPage() {
       {/* Status Filter Tabs */}
       <div className="flex items-center gap-2 border-b border-slate-200 pb-2 overflow-x-auto text-xs">
         {[
-          { key: "ALL", label: `${t("organizer.volunteers.tabs.all")} (${applications.length})` },
-          { key: "PENDING", label: `${t("organizer.volunteers.tabs.pending")} (${applications.filter(a => a.status === "PENDING").length})` },
-          { key: "APPROVED", label: `${t("organizer.volunteers.tabs.approved")} (${applications.filter(a => a.status === "APPROVED").length})` },
-          { key: "REJECTED", label: `${t("organizer.volunteers.tabs.rejected")} (${applications.filter(a => a.status === "REJECTED").length})` },
+          { key: "ALL", label: `${t("organizer.volunteers.tabs.all")}${countLabel()}` },
+          { key: "PENDING", label: `${t("organizer.volunteers.tabs.pending")}${countLabel("PENDING")}` },
+          { key: "APPROVED", label: `${t("organizer.volunteers.tabs.approved")}${countLabel("APPROVED")}` },
+          { key: "REJECTED", label: `${t("organizer.volunteers.tabs.rejected")}${countLabel("REJECTED")}` },
         ].map((tab) => (
           <button
             key={tab.key}
-            onClick={() => setFilterStatus(tab.key)}
+            onClick={() => { list.first(); setFilterStatus(tab.key); }}
             className={`px-3 py-1.5 rounded-lg font-medium transition-colors whitespace-nowrap cursor-pointer ${
               filterStatus === tab.key
                 ? "bg-emerald-600 text-white shadow-sm"
@@ -140,6 +118,8 @@ export default function OrganizerVolunteersPage() {
         ))}
       </div>
 
+      <OrganizerLoadError error={eventOptions.error} retry={eventOptions.refresh} label="Không thể tải danh sách chiến dịch" />
+      <OrganizerLoadError error={list.error} retry={loadData} />
       {/* Applications List */}
       {isLoading ? (
         <div className="py-16 flex justify-center items-center text-slate-500 gap-2">
@@ -262,7 +242,7 @@ export default function OrganizerVolunteersPage() {
             );
           })}
         </div>
-      ) : (
+      ) : list.error ? null : (
         <div className="bg-white rounded-2xl p-12 text-center border border-dashed border-slate-200">
           <AlertCircle className="w-10 h-10 text-slate-300 mx-auto mb-2" />
           <h3 className="text-sm font-semibold text-slate-700">{t("organizer.volunteers.noApplications")}</h3>
@@ -271,6 +251,7 @@ export default function OrganizerVolunteersPage() {
           </p>
         </div>
       )}
+      <OrganizerPagination skip={list.skip} nextSkip={list.data?.nextSkip} previous={list.previous} next={list.next} isLoading={isLoading} />
     </div>
   );
 }

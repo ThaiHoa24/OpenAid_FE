@@ -1,5 +1,6 @@
 import { authService } from "./authService";
 import apiClient from "@/lib/api/axiosClient";
+import { invalidateOrganizerEventOptions } from "@/lib/api/organizerEventOptionsCache";
 import type { EventDiscoveryPage } from "@/lib/api/eventDiscovery";
 import type {
   DonationNeed,
@@ -263,7 +264,11 @@ export const eventService = {
    * Tạo chiến dịch mới qua BE (POST /api/events)
    * và tự động publish nếu người dùng chọn publishImmediately
    */
-  async create(input: CreateEventInput, actor: User): Promise<EnrichedEvent> {
+  async create(
+    input: CreateEventInput,
+    actor: User,
+    catalogs?: { itemTypes: ItemType[]; units: Unit[] },
+  ): Promise<EnrichedEvent> {
     authService.assertOrganizerAccess(actor, input.organizationId);
 
     if (new Date(input.endDate).getTime() < new Date(input.startDate).getTime()) {
@@ -275,8 +280,8 @@ export const eventService = {
     let units: Unit[] = [];
     try {
       [itemTypes, units] = await Promise.all([
-        this.getItemTypes(),
-        this.getUnits(),
+        catalogs?.itemTypes.length ? catalogs.itemTypes : this.getItemTypes(),
+        catalogs?.units.length ? catalogs.units : this.getUnits(),
       ]);
     } catch {
       // If catalogs query fails, use empty arrays
@@ -429,6 +434,7 @@ export const eventService = {
       throw new Error("Không thể tạo chiến dịch cứu trợ trên máy chủ.");
     }
 
+    invalidateOrganizerEventOptions(input.organizationId);
     return mapBeEventToEnriched(createdEvent);
   },
 
@@ -454,6 +460,7 @@ export const eventService = {
     }
 
     const updated = await apiClient.patch<any, any>(`/events/${eventId}`, payload);
+    invalidateOrganizerEventOptions(updated.organizationId);
     return mapBeEventToEnriched(updated);
   },
 
@@ -465,12 +472,9 @@ export const eventService = {
     targetStatus: EventStatus,
     actor: User
   ): Promise<EnrichedEvent> {
-    await apiClient.patch(`/events/${eventId}/status`, { status: targetStatus });
-    const refreshed = await this.getById(eventId);
-    if (!refreshed) {
-      throw new Error("Không thể tải lại thông tin sự kiện sau khi cập nhật trạng thái.");
-    }
-    return refreshed;
+    const updated = await apiClient.patch<unknown, any>(`/events/${eventId}/status`, { status: targetStatus });
+    invalidateOrganizerEventOptions(updated?.organizationId);
+    return mapBeEventToEnriched(updated);
   },
 
   /**
@@ -478,6 +482,7 @@ export const eventService = {
    */
   async delete(eventId: string, _actor: User): Promise<void> {
     await apiClient.delete(`/events/${eventId}`);
+    invalidateOrganizerEventOptions();
   },
 
   /**

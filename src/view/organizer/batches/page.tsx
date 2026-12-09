@@ -1,12 +1,14 @@
 "use client";
 
-import React, { useState, useEffect, useCallback, useMemo } from "react";
+import React, { useState, useMemo, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/components/ui/ToastProvider";
 import { useTranslation } from "@/hooks/useTranslation";
 import { batchService, type EnrichedBatch } from "@/services/batchService";
-import { eventService, type EnrichedEvent } from "@/services/eventService";
+import { useOrganizerEventOptions, useOrganizerList } from "@/hooks/useOrganizerQuery";
+import { organizerService } from "@/services/organizerService";
+import { OrganizerLoadError, OrganizerPagination } from "@/components/ui/OrganizerLoadState";
 import type { EnrichedDonation } from "@/services/donationService";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { 
@@ -19,10 +21,7 @@ export default function OrganizerBatchesPage() {
   const { showToast } = useToast();
   const { t } = useTranslation();
 
-  const [batches, setBatches] = useState<EnrichedBatch[]>([]);
-  const [events, setEvents] = useState<EnrichedEvent[]>([]);
   const [selectedEventId, setSelectedEventId] = useState<string>("ALL");
-  const [isLoading, setIsLoading] = useState(true);
 
   // Create Batch Modal
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -34,6 +33,13 @@ export default function OrganizerBatchesPage() {
   const [batchName, setBatchName] = useState<string>("");
   const [selectedDonationIds, setSelectedDonationIds] = useState<string[]>([]);
   const [loadingEligible, setLoadingEligible] = useState(false);
+  const [eligibleError, setEligibleError] = useState<string>();
+  const eligibleRequest = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    if (!showCreateModal) return;
+    return () => eligibleRequest.current?.abort();
+  }, [showCreateModal]);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const stockGroups = useMemo(() => {
@@ -84,33 +90,12 @@ export default function OrganizerBatchesPage() {
   const [recLost, setRecLost] = useState<number>(0);
   const [recNote, setRecNote] = useState<string>("");
 
-  const loadData = useCallback(async (overrideEventId?: string) => {
-    if (!activeOrganization) {
-      setIsLoading(false);
-      return;
-    }
-    const targetFilterEventId = overrideEventId ?? selectedEventId;
-    setIsLoading(true);
-    try {
-      const [bList, evs] = await Promise.all([
-        batchService.getByOrganization(activeOrganization.id, targetFilterEventId),
-        eventService.getAll({ organizationId: activeOrganization.id, includeDrafts: true }),
-      ]);
-      setBatches(bList);
-      setEvents(evs);
-      if (evs.length > 0) {
-        setCreateEventId((prev) => prev || evs[0].id);
-      }
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setIsLoading(false);
-    }
-  }, [activeOrganization, selectedEventId]);
-
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
+  const organizationId = activeOrganization?.id;
+  const eventOptions = useOrganizerEventOptions(user?.id, organizationId);
+  const events = eventOptions.data ?? [];
+  const list = useOrganizerList(user?.id, organizationId, organizerService.batches, selectedEventId);
+  const { isLoading, refresh: loadData } = list;
+  const filteredBatches = list.data?.items ?? [];
 
   const buildDefaultBatchName = (item: string) =>
     `${item
@@ -121,11 +106,22 @@ export default function OrganizerBatchesPage() {
       .replace(/\//g, "")}`;
 
   const loadEligibleForEvent = async (evId: string) => {
+    eligibleRequest.current?.abort();
+    const request = new AbortController();
+    eligibleRequest.current = request;
     setLoadingEligible(true);
+    setEligibleError(undefined);
+    setAllEligibleDonations([]);
+    setSelectedGroupKey("");
+    setSelectedDonationIds([]);
+    setItemType("");
+    setUnit("");
+    setBatchName("");
     try {
       const allEligible = (await batchService.getEligibleDonations(
-        evId
+        evId, undefined, undefined, request.signal,
       )) as EnrichedDonation[];
+      if (request.signal.aborted) return;
       setAllEligibleDonations(allEligible);
 
       if (allEligible.length > 0) {
@@ -147,20 +143,13 @@ export default function OrganizerBatchesPage() {
         setUnit(first.unit);
         setSelectedDonationIds(matchingIds);
         setBatchName(buildDefaultBatchName(first.itemType));
-      } else {
-        setSelectedGroupKey("");
-        setItemType("");
-        setUnit("");
-        setSelectedDonationIds([]);
-        setBatchName("");
       }
-    } catch (err) {
-      console.error(err);
-      setAllEligibleDonations([]);
-      setSelectedGroupKey("");
-      setSelectedDonationIds([]);
+    } catch (error) {
+      if (!request.signal.aborted) {
+        setEligibleError(error instanceof Error ? error.message : "Không thể tải hiện vật.");
+      }
     } finally {
-      setLoadingEligible(false);
+      if (!request.signal.aborted) setLoadingEligible(false);
     }
   };
 
@@ -186,7 +175,9 @@ export default function OrganizerBatchesPage() {
       showToast(t("organizer.batches.noEligibleDonations"), "warning");
       return;
     }
-    const targetEvId = createEventId || events[0].id;
+    const targetEvId = events.find((event) => event.id === createEventId)?.id
+      || events.find((event) => event.id === selectedEventId)?.id
+      || events[0].id;
     setCreateEventId(targetEvId);
     setShowCreateModal(true);
     await loadEligibleForEvent(targetEvId);
@@ -206,7 +197,7 @@ export default function OrganizerBatchesPage() {
 
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user || !activeOrganization) return;
+    if (!user || !activeOrganization || loadingEligible) return;
     if (selectedDonationIds.length === 0) {
       showToast(t("auth.fillRequired"), "error");
       return;
@@ -214,7 +205,7 @@ export default function OrganizerBatchesPage() {
 
     setIsSubmitting(true);
     try {
-      const created = await batchService.create({
+      await batchService.create({
         name: batchName.trim() || `Lô hàng ${itemType}`,
         eventId: createEventId,
         itemType,
@@ -223,27 +214,14 @@ export default function OrganizerBatchesPage() {
         initialStatus: "READY",
       }, user);
 
-      const matchedEvent = events.find((ev) => ev.id === createEventId);
-      const enrichedCreated: EnrichedBatch = {
-        ...created,
-        event: created.event || matchedEvent,
-      };
-
-      // Hiển thị ngay lô hàng mới tạo trên giao diện, không cần F5
-      setBatches((prev) => [
-        enrichedCreated,
-        ...prev.filter((b) => b.id !== enrichedCreated.id),
-      ]);
-
       showToast(t("common.success"), "success");
       setShowCreateModal(false);
 
-      // Nếu đang lọc ở một chiến dịch khác, chuyển sang chiến dịch vừa tạo lô
+      list.first();
       if (selectedEventId !== "ALL" && selectedEventId !== createEventId) {
         setSelectedEventId(createEventId);
-        await loadData(createEventId);
       } else {
-        await loadData();
+        loadData();
       }
     } catch (err: any) {
       showToast(err.message || t("common.error"), "error");
@@ -319,19 +297,6 @@ export default function OrganizerBatchesPage() {
     );
   }
 
-  const eventTitleMap = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const ev of events) {
-      map.set(ev.id, ev.title);
-    }
-    return map;
-  }, [events]);
-
-  const filteredBatches = batches.filter((b) => {
-    if (selectedEventId !== "ALL" && b.eventId !== selectedEventId) return false;
-    return true;
-  });
-
   return (
     <div className="w-full space-y-6 animate-fadeIn pb-12">
       {/* Header */}
@@ -349,7 +314,7 @@ export default function OrganizerBatchesPage() {
         <div className="flex items-center gap-3">
           <select
             value={selectedEventId}
-            onChange={(e) => setSelectedEventId(e.target.value)}
+            onChange={(e) => { list.first(); setSelectedEventId(e.target.value); }}
             className="px-3 py-2 border border-slate-300 rounded-xl text-xs font-medium text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 shadow-sm"
           >
             <option value="ALL">{t("organizer.donations.filterAllEvents")} ({events.length})</option>
@@ -370,6 +335,8 @@ export default function OrganizerBatchesPage() {
         </div>
       </div>
 
+      <OrganizerLoadError error={eventOptions.error} retry={eventOptions.refresh} label="Không thể tải danh sách chiến dịch" />
+      <OrganizerLoadError error={list.error} retry={loadData} />
       {/* Batches List */}
       {isLoading ? (
         <div className="py-16 flex justify-center items-center text-slate-500 gap-2">
@@ -399,7 +366,7 @@ export default function OrganizerBatchesPage() {
                   <div className="text-xs text-slate-500 mt-0.5">
                     {t("organizer.donations.campaignLabel")}{" "}
                     <Link href={`/events/${b.eventId}`} className="font-semibold text-emerald-600 hover:underline">
-                      {b.event?.title || eventTitleMap.get(b.eventId) || "Chưa xác định"}
+                      {b.event?.title || events.find((event) => event.id === b.eventId)?.title || "Chưa xác định"}
                     </Link>
                   </div>
                 </div>
@@ -409,7 +376,7 @@ export default function OrganizerBatchesPage() {
                     {t("organizer.batches.totalPacked")} <strong className="text-slate-900">{b.totalQuantity} {b.unit}</strong>
                   </span>
                   <span>
-                    {t("organizer.batches.donorSourcesCount", { count: b.donationIds.length })}
+                    {t("organizer.batches.donorSourcesCount", { count: b.donationCount ?? b.donationIds.length })}
                   </span>
                   <span>
                     {t("organizer.batches.actualDistributed")} <strong className="text-emerald-700">{b.distributedQuantity} {b.unit}</strong>
@@ -471,7 +438,7 @@ export default function OrganizerBatchesPage() {
             </div>
           ))}
         </div>
-      ) : (
+      ) : list.error ? null : (
         <div className="bg-white rounded-2xl p-12 text-center border border-dashed border-slate-200">
           <Layers className="w-10 h-10 text-slate-300 mx-auto mb-2" />
           <h3 className="text-sm font-semibold text-slate-700">{t("organizer.batches.noBatches")}</h3>
@@ -480,6 +447,7 @@ export default function OrganizerBatchesPage() {
           </p>
         </div>
       )}
+      <OrganizerPagination skip={list.skip} nextSkip={list.data?.nextSkip} previous={list.previous} next={list.next} isLoading={isLoading} />
 
       {/* Create Batch Modal */}
       {showCreateModal && (
@@ -506,6 +474,7 @@ export default function OrganizerBatchesPage() {
             </div>
 
             <form onSubmit={handleCreateSubmit} className="space-y-4 text-xs">
+              <OrganizerLoadError error={eligibleError} retry={() => void loadEligibleForEvent(createEventId)} />
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">{t("organizer.batches.selectCampaign")}</label>
@@ -618,7 +587,7 @@ export default function OrganizerBatchesPage() {
                 </button>
                 <button
                   type="submit"
-                  disabled={isSubmitting || selectedDonationIds.length === 0}
+                  disabled={isSubmitting || loadingEligible || selectedDonationIds.length === 0}
                   className="px-5 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-xl font-semibold shadow-sm transition-colors flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
                 >
                   {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Layers className="w-4 h-4" />}

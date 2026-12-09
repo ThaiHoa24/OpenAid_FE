@@ -12,13 +12,14 @@ import type {
 import { donationService } from "./donationService";
 
 export interface EnrichedBatch extends DonationBatch {
+  donationCount?: number;
   event?: Event;
   organization?: Organization;
   donations: Donation[];
   currentTrip?: DistributionTrip;
 }
 
-function mapBeBatchToEnriched(b: any): EnrichedBatch {
+export function mapBeBatchToEnriched(b: any): EnrichedBatch {
   const donationIds = Array.isArray(b.donations)
     ? b.donations.map((d: any) => d.id)
     : Array.isArray(b.donationIds)
@@ -79,6 +80,7 @@ function mapBeBatchToEnriched(b: any): EnrichedBatch {
     lostQuantity,
     status: b.status as BatchStatus,
     donationIds,
+    donationCount: b._count?.donations ?? donationIds.length,
     donations: Array.isArray(b.donations) ? b.donations : [],
     currentTripId: trip?.id || b.currentTripId,
     currentTrip: trip,
@@ -118,8 +120,8 @@ export const batchService = {
   /**
    * Lấy danh sách lô hàng theo sự kiện từ BE
    */
-  async getByEvent(eventId: string): Promise<EnrichedBatch[]> {
-    const res = await apiClient.get<any, any[]>(`/batches/event/${eventId}`);
+  async getByEvent(eventId: string, signal?: AbortSignal): Promise<EnrichedBatch[]> {
+    const res = await apiClient.get<any, any[]>(`/batches/event/${eventId}`, { signal });
     if (Array.isArray(res)) {
       return res.map(mapBeBatchToEnriched);
     }
@@ -129,8 +131,8 @@ export const batchService = {
   /**
    * Lấy danh sách các lô hàng READY sẵn sàng để gán chuyến xe
    */
-  async getReadyBatchesForEvent(eventId: string): Promise<EnrichedBatch[]> {
-    const all = await this.getByEvent(eventId);
+  async getReadyBatchesForEvent(eventId: string, signal?: AbortSignal): Promise<EnrichedBatch[]> {
+    const all = await this.getByEvent(eventId, signal);
     return all.filter((b) => b.status === "READY");
   },
 
@@ -140,9 +142,10 @@ export const batchService = {
   async getEligibleDonations(
     eventId: string,
     itemType?: string,
-    unit?: string
+    unit?: string,
+    signal?: AbortSignal,
   ): Promise<Donation[]> {
-    const donations = await donationService.getByEvent(eventId);
+    const donations = await donationService.getByEvent(eventId, signal);
     let list = donations.filter((d) => d.status === "RECEIVED" && !d.batchId);
 
     if (itemType) {

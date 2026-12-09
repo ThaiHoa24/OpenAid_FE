@@ -18,7 +18,7 @@ export interface EnrichedVolunteerApplication extends VolunteerApplication {
   checkedOutBy?: string;
 }
 
-function mapBeVolunteerToEnriched(a: any): EnrichedVolunteerApplication {
+export function mapBeVolunteerToEnriched(a: any): EnrichedVolunteerApplication {
   return {
     id: a.id,
     eventId: a.eventId,
@@ -77,8 +77,8 @@ export const volunteerService = {
   /**
    * Ban tổ chức lấy danh sách ứng tuyển TNV theo sự kiện từ BE
    */
-  async getByEvent(eventId: string): Promise<EnrichedVolunteerApplication[]> {
-    const items = await apiClient.get<any, any[]>(`/volunteers/event/${eventId}`);
+  async getByEvent(eventId: string, signal?: AbortSignal): Promise<EnrichedVolunteerApplication[]> {
+    const items = await apiClient.get<any, any[]>(`/volunteers/event/${eventId}`, { signal });
     if (!Array.isArray(items)) return [];
     return items.map(mapBeVolunteerToEnriched);
   },
@@ -106,9 +106,10 @@ export const volunteerService = {
   },
 
   async getApprovedVolunteersForEvent(
-    eventId: string
+    eventId: string,
+    signal?: AbortSignal,
   ): Promise<EnrichedVolunteerApplication[]> {
-    const list = await this.getByEvent(eventId);
+    const list = await this.getByEvent(eventId, signal);
     return list.filter((a) => a.status === "APPROVED");
   },
 

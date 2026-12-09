@@ -38,7 +38,7 @@ export interface EnrichedTrip extends DistributionTrip {
   evidences: Evidence[];
 }
 
-function mapBeTripToEnriched(t: any): EnrichedTrip {
+export function mapBeTripToEnriched(t: any): EnrichedTrip {
   const batches = Array.isArray(t.batches)
     ? t.batches.map((tb: any) => {
         const b = tb.batch || tb;

@@ -40,15 +40,16 @@ export const inventoryService = {
    */
   async getByOrganization(
     organizationId?: string,
-    eventId?: string
+    eventId?: string,
+    signal?: AbortSignal,
   ): Promise<EnrichedInventoryItem[]> {
     if (!organizationId || organizationId === "ALL") {
       return [];
     }
 
-    const queryParams = eventId && eventId !== "ALL" ? `?eventId=${eventId}` : "";
     const res = await apiClient.get<any, any[]>(
-      `/inventory/organization/${organizationId}${queryParams}`
+      `/inventory/organization/${organizationId}`,
+      { params: { eventId: eventId && eventId !== "ALL" ? eventId : undefined }, signal },
     );
 
     if (Array.isArray(res)) {

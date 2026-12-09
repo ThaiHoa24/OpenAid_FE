@@ -2,13 +2,16 @@
 
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/components/ui/ToastProvider";
 import { useTranslation } from "@/hooks/useTranslation";
 import { tripService, type EnrichedTrip } from "@/services/tripService";
 import { batchService, type EnrichedBatch } from "@/services/batchService";
 import { volunteerService, type EnrichedVolunteerApplication } from "@/services/volunteerService";
-import { eventService, type EnrichedEvent } from "@/services/eventService";
+import { useOrganizerEventOptions, useOrganizerList } from "@/hooks/useOrganizerQuery";
+import { organizerService } from "@/services/organizerService";
+import { OrganizerLoadError, OrganizerPagination } from "@/components/ui/OrganizerLoadState";
 import { transparencyService } from "@/services/transparencyService";
 import { uploadService } from "@/services/uploadService";
 import { StatusBadge } from "@/components/ui/StatusBadge";
@@ -23,10 +26,10 @@ export default function OrganizerTripsPage() {
   const { showToast } = useToast();
   const { t, formatDate } = useTranslation();
 
-  const [trips, setTrips] = useState<EnrichedTrip[]>([]);
-  const [events, setEvents] = useState<EnrichedEvent[]>([]);
-  const [selectedEventId, setSelectedEventId] = useState<string>("ALL");
-  const [isLoading, setIsLoading] = useState(true);
+  const searchParams = useSearchParams();
+  const initialEventId = searchParams.get("eventId") || "ALL";
+  const [filter, setFilter] = useState({ initialEventId, eventId: initialEventId });
+  const selectedEventId = filter.initialEventId === initialEventId ? filter.eventId : initialEventId;
 
   // Create Trip Modal State
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -45,7 +48,14 @@ export default function OrganizerTripsPage() {
   ]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isLoadingDeps, setIsLoadingDeps] = useState(false);
+  const [dependenciesError, setDependenciesError] = useState<string>();
+  const dependenciesRequest = useRef<AbortController | null>(null);
   const handledQueryRef = useRef(false);
+
+  useEffect(() => {
+    if (!showCreateModal) return;
+    return () => dependenciesRequest.current?.abort();
+  }, [showCreateModal]);
 
   // Record Distribution Modal State
   const [recordingPoint, setRecordingPoint] = useState<{ trip: EnrichedTrip; point: any } | null>(null);
@@ -73,49 +83,32 @@ export default function OrganizerTripsPage() {
     }
   };
 
-  // Sync initial selectedEventId from URL query (?eventId=...)
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const params = new URLSearchParams(window.location.search);
-    const qEventId = params.get("eventId");
-    if (qEventId) {
-      setSelectedEventId(qEventId);
-    }
-  }, []);
-
-  const loadData = useCallback(async () => {
-    if (!activeOrganization) {
-      setIsLoading(false);
-      return;
-    }
-    setIsLoading(true);
-    try {
-      const [tList, evs] = await Promise.all([
-        tripService.getByOrganization(activeOrganization.id, selectedEventId),
-        eventService.getAll({ organizationId: activeOrganization.id, includeDrafts: true }),
-      ]);
-      setTrips(tList);
-      setEvents(evs);
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setIsLoading(false);
-    }
-  }, [activeOrganization, selectedEventId]);
-
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
+  const organizationId = activeOrganization?.id;
+  const eventOptions = useOrganizerEventOptions(user?.id, organizationId);
+  const events = eventOptions.data ?? [];
+  const list = useOrganizerList(user?.id, organizationId, organizerService.trips, selectedEventId);
+  const { isLoading, refresh: loadData } = list;
+  const filteredTrips = list.data?.items ?? [];
 
   const fetchTripDependencies = useCallback(
     async (evId: string) => {
       if (!evId) return;
+      dependenciesRequest.current?.abort();
+      const request = new AbortController();
+      dependenciesRequest.current = request;
       setIsLoadingDeps(true);
+      setDependenciesError(undefined);
+      setReadyBatches([]);
+      setSelectedBatchIds([]);
+      setApprovedVolunteers([]);
+      setAssignedVolunteers([]);
+      setLeaderUserId("");
       try {
         const [batches, vols] = await Promise.all([
-          batchService.getReadyBatchesForEvent(evId),
-          volunteerService.getApprovedVolunteersForEvent(evId),
+          batchService.getReadyBatchesForEvent(evId, request.signal),
+          volunteerService.getApprovedVolunteersForEvent(evId, request.signal),
         ]);
+        if (request.signal.aborted) return;
         setReadyBatches(batches);
         setSelectedBatchIds(batches.map((b) => b.id));
         setApprovedVolunteers(vols);
@@ -139,10 +132,12 @@ export default function OrganizerTripsPage() {
             .toLocaleDateString("vi-VN")
             .replace(/\//g, "")}`
         );
-      } catch (err) {
-        console.error(err);
+      } catch (error) {
+        if (!request.signal.aborted) {
+          setDependenciesError(error instanceof Error ? error.message : "Không thể tải dữ liệu lập chuyến.");
+        }
       } finally {
-        setIsLoadingDeps(false);
+        if (!request.signal.aborted) setIsLoadingDeps(false);
       }
     },
     [user?.id]
@@ -188,7 +183,7 @@ export default function OrganizerTripsPage() {
 
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user || !activeOrganization) return;
+    if (!user || !activeOrganization || isLoadingDeps) return;
     if (selectedBatchIds.length === 0) {
       showToast(t("organizer.trips.selectReadyBatchesTitle", { count: 0 }), "error");
       return;
@@ -374,11 +369,6 @@ export default function OrganizerTripsPage() {
     );
   }
 
-  const filteredTrips = trips.filter((t) => {
-    if (selectedEventId !== "ALL" && t.eventId !== selectedEventId) return false;
-    return true;
-  });
-
   return (
     <div className="w-full space-y-6 animate-fadeIn pb-12">
       {/* Header */}
@@ -396,7 +386,7 @@ export default function OrganizerTripsPage() {
         <div className="flex items-center gap-3">
           <select
             value={selectedEventId}
-            onChange={(e) => setSelectedEventId(e.target.value)}
+            onChange={(e) => { list.first(); setFilter({ initialEventId, eventId: e.target.value }); }}
             className="px-3 py-2 border border-slate-300 rounded-xl text-xs font-medium text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 shadow-sm"
           >
             <option value="ALL">{t("organizer.inventory.filterAllEvents")} ({events.length})</option>
@@ -417,6 +407,8 @@ export default function OrganizerTripsPage() {
         </div>
       </div>
 
+      <OrganizerLoadError error={eventOptions.error} retry={eventOptions.refresh} label="Không thể tải danh sách chiến dịch" />
+      <OrganizerLoadError error={list.error} retry={loadData} />
       {/* Trips List */}
       {isLoading ? (
         <div className="py-16 flex justify-center items-center text-slate-500 gap-2">
@@ -641,7 +633,7 @@ export default function OrganizerTripsPage() {
             </div>
           ))}
         </div>
-      ) : (
+      ) : list.error ? null : (
         <div className="bg-white rounded-2xl p-12 text-center border border-dashed border-slate-200">
           <Truck className="w-10 h-10 text-slate-300 mx-auto mb-2" />
           <h3 className="text-sm font-semibold text-slate-700">{t("organizer.trips.noTrips")}</h3>
@@ -650,6 +642,7 @@ export default function OrganizerTripsPage() {
           </p>
         </div>
       )}
+      <OrganizerPagination skip={list.skip} nextSkip={list.data?.nextSkip} previous={list.previous} next={list.next} isLoading={isLoading} />
 
       {/* Record Distribution & Upload Evidence Modal */}
       {recordingPoint && (
@@ -962,6 +955,7 @@ export default function OrganizerTripsPage() {
 
             <form onSubmit={handleCreateSubmit} className="flex flex-col flex-1 min-h-0 text-xs">
               <div className="flex-1 overflow-y-auto px-6 py-4 space-y-4">
+                <OrganizerLoadError error={dependenciesError} retry={() => void fetchTripDependencies(createEventId)} />
                 {/* Campaign / Event Selector */}
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">

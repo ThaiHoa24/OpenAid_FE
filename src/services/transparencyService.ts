@@ -18,7 +18,7 @@ export interface EnrichedEvidence extends Evidence {
   batch?: any;
 }
 
-function mapBeEvidence(e: any): EnrichedEvidence {
+export function mapBeEvidence(e: any): EnrichedEvidence {
   return {
     id: e.id,
     eventId: e.eventId || e.trip?.eventId || "",
@@ -31,7 +31,7 @@ function mapBeEvidence(e: any): EnrichedEvidence {
     status: (e.reviewStatus === "APPROVED" ? "APPROVED_PUBLIC" : e.reviewStatus === "REJECTED" ? "REJECTED_PUBLIC" : "PENDING_REVIEW") as EvidenceStatus,
     uploadedBy: e.uploadedById || e.uploadedBy || "",
     uploadedByName: e.uploadedBy?.fullName || e.uploadedByName || "Tình nguyện viên",
-    uploadedAt: e.createdAt || e.uploadedAt || new Date().toISOString(),
+    uploadedAt: e.uploadedAt || e.createdAt || new Date().toISOString(),
     reviewedBy: e.reviewedById || e.reviewedBy,
     reviewedAt: e.reviewedAt,
     trip: e.trip,

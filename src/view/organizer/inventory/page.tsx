@@ -1,12 +1,12 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useCallback } from "react";
 import Link from "next/link";
 import { useAuth } from "@/hooks/useAuth";
-import { useToast } from "@/components/ui/ToastProvider";
 import { useTranslation } from "@/hooks/useTranslation";
-import { inventoryService, type EnrichedInventoryItem } from "@/services/inventoryService";
-import { eventService, type EnrichedEvent } from "@/services/eventService";
+import { inventoryService } from "@/services/inventoryService";
+import { useOrganizerEventOptions, useOrganizerQuery } from "@/hooks/useOrganizerQuery";
+import { OrganizerLoadError } from "@/components/ui/OrganizerLoadState";
 import { 
   Building2, ShieldCheck, AlertTriangle, CheckCircle2, 
   Layers, Package, Filter, Loader2, ArrowRight, HelpCircle 
@@ -14,37 +14,23 @@ import {
 
 export default function OrganizerInventoryPage() {
   const { user, activeOrganization, isOrganizer } = useAuth();
-  const { showToast } = useToast();
   const { t, formatDate } = useTranslation();
 
-  const [inventory, setInventory] = useState<EnrichedInventoryItem[]>([]);
-  const [events, setEvents] = useState<EnrichedEvent[]>([]);
   const [selectedEventId, setSelectedEventId] = useState<string>("ALL");
-  const [isLoading, setIsLoading] = useState(true);
 
-  const loadData = useCallback(async () => {
-    if (!activeOrganization) {
-      setIsLoading(false);
-      return;
-    }
-    setIsLoading(true);
-    try {
-      const [inv, evs] = await Promise.all([
-        inventoryService.getByOrganization(activeOrganization.id),
-        eventService.getAll({ organizationId: activeOrganization.id, includeDrafts: true }),
-      ]);
-      setInventory(inv);
-      setEvents(evs);
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setIsLoading(false);
-    }
-  }, [activeOrganization]);
-
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
+  const organizationId = activeOrganization?.id;
+  const eventOptions = useOrganizerEventOptions(user?.id, organizationId);
+  const events = eventOptions.data ?? [];
+  const loadInventory = useCallback(
+    (signal: AbortSignal) => inventoryService.getByOrganization(organizationId, undefined, signal),
+    [organizationId],
+  );
+  const inventoryQuery = useOrganizerQuery(
+    user?.id && organizationId ? `${user.id}:${organizationId}` : null,
+    loadInventory,
+  );
+  const { isLoading } = inventoryQuery;
+  const inventory = inventoryQuery.data ?? [];
 
   if (!user || (!isOrganizer && user.systemRole !== "ADMIN")) {
     return (
@@ -103,7 +89,11 @@ export default function OrganizerInventoryPage() {
         </div>
       </div>
 
+      <OrganizerLoadError error={eventOptions.error} retry={eventOptions.refresh} label="Không thể tải danh sách chiến dịch" />
+      <OrganizerLoadError error={inventoryQuery.error} retry={inventoryQuery.refresh} />
+
       {/* NFR05 Conservation Equation Banner */}
+      {filteredInventory.length > 0 && (
       <div className={`rounded-3xl p-6 border shadow-sm ${allValid ? "bg-emerald-50/70 border-emerald-200" : "bg-rose-50 border-rose-200"}`}>
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="flex items-start gap-3.5">
@@ -127,6 +117,7 @@ export default function OrganizerInventoryPage() {
           </div>
         </div>
       </div>
+      )}
 
       {/* Inventory Table */}
       {isLoading ? (
@@ -199,7 +190,7 @@ export default function OrganizerInventoryPage() {
             </table>
           </div>
         </div>
-      ) : (
+      ) : inventoryQuery.error ? null : (
         <div className="bg-white rounded-2xl p-12 text-center border border-dashed border-slate-200">
           <Package className="w-10 h-10 text-slate-300 mx-auto mb-2" />
           <h3 className="text-sm font-semibold text-slate-700">{t("organizer.inventory.noInventoryRecords")}</h3>

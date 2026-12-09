@@ -1,12 +1,14 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState } from "react";
 import Link from "next/link";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/components/ui/ToastProvider";
 import { useTranslation } from "@/hooks/useTranslation";
 import { donationService, type EnrichedDonation } from "@/services/donationService";
-import { eventService, type EnrichedEvent } from "@/services/eventService";
+import { useOrganizerEventOptions, useOrganizerList } from "@/hooks/useOrganizerQuery";
+import { organizerService } from "@/services/organizerService";
+import { OrganizerLoadError, OrganizerPagination } from "@/components/ui/OrganizerLoadState";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { 
   Package, Check, Copy, ExternalLink, X, 
@@ -18,11 +20,8 @@ export default function OrganizerDonationsPage() {
   const { showToast } = useToast();
   const { t, formatDate } = useTranslation();
 
-  const [donations, setDonations] = useState<EnrichedDonation[]>([]);
-  const [events, setEvents] = useState<EnrichedEvent[]>([]);
   const [selectedEventId, setSelectedEventId] = useState<string>("ALL");
   const [filterStatus, setFilterStatus] = useState<string>("ALL");
-  const [isLoading, setIsLoading] = useState(true);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   // Confirm Received Modal
@@ -31,29 +30,14 @@ export default function OrganizerDonationsPage() {
   const [receiptNote, setReceiptNote] = useState<string>("");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const loadData = useCallback(async () => {
-    if (!activeOrganization) {
-      setIsLoading(false);
-      return;
-    }
-    setIsLoading(true);
-    try {
-      const [list, evs] = await Promise.all([
-        donationService.getByOrganization(activeOrganization.id, selectedEventId),
-        eventService.getAll({ organizationId: activeOrganization.id, includeDrafts: true }),
-      ]);
-      setDonations(list);
-      setEvents(evs);
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setIsLoading(false);
-    }
-  }, [activeOrganization, selectedEventId]);
-
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
+  const organizationId = activeOrganization?.id;
+  const eventOptions = useOrganizerEventOptions(user?.id, organizationId);
+  const events = eventOptions.data ?? [];
+  const list = useOrganizerList(user?.id, organizationId, organizerService.donations, selectedEventId, filterStatus);
+  const { isLoading, refresh: loadData } = list;
+  const filteredDonations = list.data?.items ?? [];
+  const counts = list.data?.counts;
+  const countLabel = (status?: string) => counts ? ` (${status ? counts[status] ?? 0 : Object.values(counts).reduce((sum, count) => sum + count, 0)})` : "";
 
   const handleCopy = (trackingId: string) => {
     navigator.clipboard.writeText(trackingId);
@@ -123,12 +107,6 @@ export default function OrganizerDonationsPage() {
     );
   }
 
-  const filteredDonations = donations.filter((d) => {
-    if (selectedEventId !== "ALL" && d.eventId !== selectedEventId) return false;
-    if (filterStatus !== "ALL" && d.status !== filterStatus) return false;
-    return true;
-  });
-
   return (
     <div className="w-full space-y-6 animate-fadeIn pb-12">
       {/* Header */}
@@ -148,7 +126,7 @@ export default function OrganizerDonationsPage() {
           <Filter className="w-4 h-4 text-slate-400" />
           <select
             value={selectedEventId}
-            onChange={(e) => setSelectedEventId(e.target.value)}
+            onChange={(e) => { list.first(); setSelectedEventId(e.target.value); }}
             className="px-3 py-2 border border-slate-300 rounded-xl text-xs font-medium text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 shadow-sm"
           >
             <option value="ALL">{t("organizer.donations.filterAllEvents")} ({events.length})</option>
@@ -164,16 +142,16 @@ export default function OrganizerDonationsPage() {
       {/* Filter Tabs */}
       <div className="flex items-center gap-2 border-b border-slate-200 pb-2 overflow-x-auto text-xs">
         {[
-          { key: "ALL", label: `${t("organizer.donations.tabs.all")} (${donations.length})` },
-          { key: "PENDING", label: `${t("organizer.donations.tabs.pending")} (${donations.filter(d => d.status === "PENDING").length})` },
-          { key: "RECEIVED", label: `${t("organizer.donations.tabs.received")} (${donations.filter(d => d.status === "RECEIVED").length})` },
-          { key: "IN_BATCH", label: `${t("organizer.donations.tabs.inBatch")} (${donations.filter(d => d.status === "IN_BATCH").length})` },
-          { key: "DISTRIBUTED", label: `${t("organizer.donations.tabs.distributed")} (${donations.filter(d => d.status === "DISTRIBUTED").length})` },
-          { key: "REJECTED", label: `${t("organizer.donations.tabs.rejected")} (${donations.filter(d => d.status === "REJECTED").length})` },
+          { key: "ALL", label: `${t("organizer.donations.tabs.all")}${countLabel()}` },
+          { key: "PENDING", label: `${t("organizer.donations.tabs.pending")}${countLabel("PENDING")}` },
+          { key: "RECEIVED", label: `${t("organizer.donations.tabs.received")}${countLabel("RECEIVED")}` },
+          { key: "IN_BATCH", label: `${t("organizer.donations.tabs.inBatch")}${countLabel("IN_BATCH")}` },
+          { key: "DISTRIBUTED", label: `${t("organizer.donations.tabs.distributed")}${countLabel("DISTRIBUTED")}` },
+          { key: "REJECTED", label: `${t("organizer.donations.tabs.rejected")}${countLabel("REJECTED")}` },
         ].map((tab) => (
           <button
             key={tab.key}
-            onClick={() => setFilterStatus(tab.key)}
+            onClick={() => { list.first(); setFilterStatus(tab.key); }}
             className={`px-3 py-1.5 rounded-lg font-medium transition-colors whitespace-nowrap cursor-pointer ${
               filterStatus === tab.key
                 ? "bg-emerald-600 text-white shadow-sm"
@@ -185,6 +163,8 @@ export default function OrganizerDonationsPage() {
         ))}
       </div>
 
+      <OrganizerLoadError error={eventOptions.error} retry={eventOptions.refresh} label="Không thể tải danh sách chiến dịch" />
+      <OrganizerLoadError error={list.error} retry={loadData} />
       {/* Donations List */}
       {isLoading ? (
         <div className="py-16 flex justify-center items-center text-slate-500 gap-2">
@@ -289,7 +269,7 @@ export default function OrganizerDonationsPage() {
             </div>
           ))}
         </div>
-      ) : (
+      ) : list.error ? null : (
         <div className="bg-white rounded-2xl p-12 text-center border border-dashed border-slate-200">
           <AlertCircle className="w-10 h-10 text-slate-300 mx-auto mb-2" />
           <h3 className="text-sm font-semibold text-slate-700">{t("organizer.donations.noDonations")}</h3>
@@ -298,6 +278,7 @@ export default function OrganizerDonationsPage() {
           </p>
         </div>
       )}
+      <OrganizerPagination skip={list.skip} nextSkip={list.data?.nextSkip} previous={list.previous} next={list.next} isLoading={isLoading} />
 
       {/* Confirm Received Modal */}
       {confirmingDonation && (

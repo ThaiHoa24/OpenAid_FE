@@ -1,11 +1,14 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/components/ui/ToastProvider";
 import { useTranslation } from "@/hooks/useTranslation";
-import { eventService, type EnrichedEvent, type CreateEventInput } from "@/services/eventService";
+import { eventService, type CreateEventInput } from "@/services/eventService";
+import { useOrganizerList } from "@/hooks/useOrganizerQuery";
+import { organizerCountLabel, organizerService } from "@/services/organizerService";
+import { OrganizerLoadError, OrganizerPagination } from "@/components/ui/OrganizerLoadState";
 import { uploadService } from "@/services/uploadService";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { AddressSelector } from "@/components/ui/AddressSelector";
@@ -25,11 +28,9 @@ export default function OrganizerEventsPage() {
   const { showToast } = useToast();
   const { t, formatDate } = useTranslation();
 
-  const [events, setEvents] = useState<EnrichedEvent[]>([]);
-  const [catalogItemTypes, setCatalogItemTypes] = useState<ItemType[]>([]);
+  const [catalogItemTypes, setCatalogItemTypes] = useState<ItemType[]>();
   const [catalogUnits, setCatalogUnits] = useState<Unit[]>([]);
   const [filterStatus, setFilterStatus] = useState<string>("ALL");
-  const [isLoading, setIsLoading] = useState(true);
 
   // Create Modal state
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -60,34 +61,19 @@ export default function OrganizerEventsPage() {
     ],
   });
 
-  const loadData = useCallback(async () => {
-    if (!activeOrganization) {
-      setIsLoading(false);
-      return;
-    }
-    setIsLoading(true);
-    try {
-      const list = await eventService.getAll({
-        organizationId: activeOrganization.id,
-        includeDrafts: true,
-      });
-      setEvents(list);
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setIsLoading(false);
-    }
-  }, [activeOrganization]);
+  const list = useOrganizerList(user?.id, activeOrganization?.id, organizerService.events, undefined, filterStatus);
+  const { isLoading, refresh: loadData } = list;
+  const filteredEvents = list.data?.items ?? [];
+  const counts = list.data?.counts;
 
   useEffect(() => {
-    loadData();
-  }, [loadData]);
-
-  useEffect(() => {
+    if (!showCreateModal || catalogItemTypes) return;
+    let active = true;
     Promise.all([
       eventService.getItemTypes().catch(() => []),
       eventService.getUnits().catch(() => []),
     ]).then(([items, unitList]) => {
+      if (!active) return;
       setCatalogItemTypes(items);
       setCatalogUnits(unitList);
       if (unitList.length > 0) {
@@ -113,7 +99,8 @@ export default function OrganizerEventsPage() {
         }));
       }
     });
-  }, []);
+    return () => { active = false; };
+  }, [showCreateModal, catalogItemTypes]);
 
   useEffect(() => {
     if (!showCreateModal) return;
@@ -179,7 +166,7 @@ export default function OrganizerEventsPage() {
       await eventService.create({
         ...newForm,
         organizationId: activeOrganization.id,
-      }, user);
+      }, user, catalogItemTypes ? { itemTypes: catalogItemTypes, units: catalogUnits } : undefined);
       showToast(
         newForm.publishImmediately
           ? "Chiến dịch đã được gửi lên hệ thống và đang chờ Admin phê duyệt!"
@@ -213,11 +200,6 @@ export default function OrganizerEventsPage() {
     );
   }
 
-  const filteredEvents = events.filter((ev) => {
-    if (filterStatus === "ALL") return true;
-    return ev.status === filterStatus;
-  });
-
   return (
     <div className="w-full space-y-6 animate-fadeIn pb-12">
       {/* Top Header */}
@@ -244,17 +226,17 @@ export default function OrganizerEventsPage() {
       {/* Filter Tabs */}
       <div className="flex items-center gap-2 border-b border-slate-200 pb-2 overflow-x-auto text-xs">
         {[
-          { key: "ALL", label: `${t("organizer.events.tabs.all")} (${events.length})` },
-          { key: "PENDING_APPROVAL", label: `Đang chờ duyệt (${events.filter(e => e.status === "PENDING_APPROVAL").length})` },
-          { key: "PUBLISHED", label: `${t("organizer.events.tabs.published")} (${events.filter(e => e.status === "PUBLISHED").length})` },
-          { key: "DRAFT", label: `${t("organizer.events.tabs.draft")} (${events.filter(e => e.status === "DRAFT").length})` },
-          { key: "REJECTED", label: `Bị từ chối (${events.filter(e => e.status === "REJECTED").length})` },
-          { key: "CLOSED", label: `${t("organizer.events.tabs.closed")} (${events.filter(e => e.status === "CLOSED").length})` },
-          { key: "CANCELLED", label: `${t("organizer.events.tabs.cancelled")} (${events.filter(e => e.status === "CANCELLED").length})` },
+          { key: "ALL", label: `${t("organizer.events.tabs.all")}${organizerCountLabel(counts)}` },
+          { key: "PENDING_APPROVAL", label: `Đang chờ duyệt${organizerCountLabel(counts, "PENDING_APPROVAL")}` },
+          { key: "PUBLISHED", label: `${t("organizer.events.tabs.published")}${organizerCountLabel(counts, "PUBLISHED")}` },
+          { key: "DRAFT", label: `${t("organizer.events.tabs.draft")}${organizerCountLabel(counts, "DRAFT")}` },
+          { key: "REJECTED", label: `Bị từ chối${organizerCountLabel(counts, "REJECTED")}` },
+          { key: "CLOSED", label: `${t("organizer.events.tabs.closed")}${organizerCountLabel(counts, "CLOSED")}` },
+          { key: "CANCELLED", label: `${t("organizer.events.tabs.cancelled")}${organizerCountLabel(counts, "CANCELLED")}` },
         ].map((tab) => (
           <button
             key={tab.key}
-            onClick={() => setFilterStatus(tab.key)}
+            onClick={() => { list.first(); setFilterStatus(tab.key); }}
             className={`px-3 py-1.5 rounded-lg font-medium transition-colors whitespace-nowrap cursor-pointer ${
               filterStatus === tab.key
                 ? "bg-emerald-600 text-white shadow-sm"
@@ -267,6 +249,7 @@ export default function OrganizerEventsPage() {
       </div>
 
       {/* Events Table / Cards */}
+      <OrganizerLoadError error={list.error} retry={loadData} />
       {isLoading ? (
         <div className="py-16 flex justify-center items-center text-slate-500 gap-2">
           <Loader2 className="w-5 h-5 animate-spin text-emerald-600" />
@@ -456,7 +439,7 @@ export default function OrganizerEventsPage() {
             </div>
           ))}
         </div>
-      ) : (
+      ) : list.error ? null : (
         <div className="bg-white rounded-2xl p-12 text-center border border-dashed border-slate-200">
           <Calendar className="w-10 h-10 text-slate-300 mx-auto mb-2" />
           <h3 className="text-sm font-semibold text-slate-700">{t("organizer.events.noEvents")}</h3>
@@ -465,6 +448,8 @@ export default function OrganizerEventsPage() {
           </p>
         </div>
       )}
+
+      <OrganizerPagination skip={list.skip} nextSkip={list.data?.nextSkip} previous={list.previous} next={list.next} isLoading={isLoading} />
 
       {/* Create Event Modal */}
       {showCreateModal && (

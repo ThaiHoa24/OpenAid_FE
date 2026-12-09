@@ -10,6 +10,7 @@ import React, {
 import { authService, type SessionContext } from "@/services";
 import { useToast } from "@/components/ui/ToastProvider";
 import { clearChatbotCache } from "@/lib/chatbotCache";
+import { invalidateOrganizerEventOptions } from "@/lib/api/organizerEventOptionsCache";
 import { tokenStorage } from "@/lib/api/tokenStorage";
 import type { Organization, User } from "@/types";
 
@@ -114,6 +115,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const handleStorageChange = (event: StorageEvent) => {
       if (event.key !== null && event.key !== "openaid_access_token" && event.key !== "currentUser") return;
       if (!tokenStorage.get()) clearChatbotCache();
+      invalidateOrganizerEventOptions();
       handleAuthChange();
     };
     window.addEventListener("openaid-auth-changed", handleAuthChange);

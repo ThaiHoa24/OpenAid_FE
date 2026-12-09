@@ -5,6 +5,9 @@ export interface EventDashboardStats {
   batchesCount: number;
   tripsCount: number;
   applicationsCount: number;
+  pendingDonationsCount: number;
+  pendingApplicationsCount: number;
+  pendingEvidencesCount: number;
 }
 
 export interface EventDonationNeedMetric {
@@ -12,6 +15,12 @@ export interface EventDonationNeedMetric {
   itemType: string;
   unit: string;
   targetQuantity: number;
+  pledgedQuantity: number;
+  receivedQuantity: number;
+  availableQuantity: number;
+  reservedQuantity: number;
+  distributedQuantity: number;
+  lostQuantity: number;
 }
 
 export interface EventVolunteerRoleMetric {
@@ -46,9 +55,9 @@ export const dashboardService = {
    * Lấy báo cáo thống kê tiến độ của sự kiện từ BE (GET /api/dashboard/events/:eventId)
    * Phù hợp đặc tả FR23 trong Project Proposal.
    */
-  async getEventDashboard(eventId: string): Promise<EventDashboardResponse> {
+  async getEventDashboard(eventId: string, signal?: AbortSignal): Promise<EventDashboardResponse> {
     return apiClient.get<any, EventDashboardResponse>(
-      `/dashboard/events/${eventId}`
+      `/dashboard/events/${eventId}`, { signal },
     );
   },
 

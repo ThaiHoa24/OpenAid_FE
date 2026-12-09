@@ -1,3 +1,5 @@
+import { invalidateOrganizerEventOptions } from "./organizerEventOptionsCache";
+
 const TOKEN_KEY = "openaid_access_token";
 
 /**
@@ -48,6 +50,7 @@ export const tokenStorage = {
 
   set(token: string): void {
     if (typeof window === "undefined") return;
+    invalidateOrganizerEventOptions();
     try {
       // Lưu vào localStorage
       window.localStorage.setItem(TOKEN_KEY, token);
@@ -61,6 +64,7 @@ export const tokenStorage = {
 
   clear(): void {
     if (typeof window === "undefined") return;
+    invalidateOrganizerEventOptions();
     try {
       // 1. Xóa toàn bộ token khỏi LocalStorage (giữ nguyên các cài đặt khác như 'openaid-language')
       AUTH_STORAGE_KEYS.forEach((key) => {
