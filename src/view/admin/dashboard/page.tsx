@@ -1,20 +1,19 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React from "react";
 import Link from "next/link";
 import { useAuth } from "@/hooks/useAuth";
 import { useTranslation } from "@/hooks/useTranslation";
 import { useToast } from "@/components/ui/ToastProvider";
-import { adminService, type EnrichedOrganization } from "@/services/adminService";
-import { transparencyService } from "@/services/transparencyService";
+import { adminService } from "@/services/adminService";
+import { useResourceQuery } from "@/hooks/useResourceQuery";
+import { ListLoadError } from "@/components/ui/ListLoadState";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import type { TransparencyLog } from "@/types";
 import {
   ShieldCheck,
   Users,
   Building2,
   Calendar,
-  Package,
   History,
   ArrowRight,
   ArrowUpRight,
@@ -22,10 +21,7 @@ import {
   AlertCircle,
   CheckCircle2,
   Sparkles,
-  MapPin,
   Clock,
-  Layers,
-  Truck,
 } from "lucide-react";
 
 export default function AdminDashboardPage() {
@@ -33,42 +29,18 @@ export default function AdminDashboardPage() {
   const { t, formatDateTime } = useTranslation();
   const { showToast } = useToast();
 
-  const [stats, setStats] = useState<any>(null);
-  const [pendingOrgs, setPendingOrgs] = useState<EnrichedOrganization[]>([]);
-  const [recentLogs, setRecentLogs] = useState<TransparencyLog[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-
-  const loadData = useCallback(async () => {
-    setIsLoading(true);
-    try {
-      const [statsData, allOrgs, logsData] = await Promise.all([
-        adminService.getPlatformStats(),
-        adminService.getAllOrganizations("ALL"),
-        transparencyService.getLogs(),
-      ]);
-
-      setStats(statsData);
-      setPendingOrgs(allOrgs.filter((o) => o.status === "PENDING").slice(0, 4));
-      setRecentLogs(logsData.slice(0, 5));
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
+  const summary = useResourceQuery(isAdmin && user ? user.id : null, adminService.getDashboard);
+  const { stats, pendingOrganizations: pendingOrgs = [], recentLogs = [] } = summary.data ?? {};
+  const { isLoading } = summary;
 
   const handleQuickApproveOrg = async (orgId: string, orgName: string) => {
     if (!user) return;
     try {
-      await adminService.updateOrganizationStatus(orgId, "APPROVED", user);
+      await adminService.updateOrganizationStatus(orgId, "APPROVED");
       showToast(`Đã phê duyệt tư cách pháp nhân cho: ${orgName}`, "success");
-      loadData();
-    } catch (err: any) {
-      showToast(err.message || t("common.networkError"), "error");
+      summary.refresh();
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : t("common.networkError"), "error");
     }
   };
 
@@ -143,6 +115,7 @@ export default function AdminDashboardPage() {
         </div>
       </div>
 
+      <ListLoadError error={summary.error} retry={summary.refresh} />
       {isLoading ? (
         <div className="py-20 flex flex-col justify-center items-center text-slate-500 gap-2">
           <Loader2 className="w-7 h-7 animate-spin text-purple-700" />
@@ -361,9 +334,9 @@ export default function AdminDashboardPage() {
                             <StatusBadge status={org.status} />
                           </div>
                           <div className="text-[11px] text-slate-500 mt-1 truncate flex items-center gap-2">
-                            <span>Email: {org.contactEmail}</span>
+                            <span>Email: {org.email}</span>
                             <span>•</span>
-                            <span>SĐT: {org.contactPhone || "Chưa có"}</span>
+                            <span>SĐT: {org.phoneNumber || "Chưa có"}</span>
                           </div>
                         </div>
 
@@ -438,7 +411,7 @@ export default function AdminDashboardPage() {
                           </span>
                         </div>
                         <p className="text-[11px] text-slate-600 mt-1 line-clamp-1">
-                          {log.description}
+                          {typeof log.details === "string" ? log.details : JSON.stringify(log.details ?? log.action)}
                         </p>
                       </div>
                     ))

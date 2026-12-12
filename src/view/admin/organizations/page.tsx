@@ -1,16 +1,18 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
-import Link from "next/link";
+import React from "react";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/components/ui/ToastProvider";
 import { useTranslation } from "@/hooks/useTranslation";
-import { adminService, type EnrichedOrganization } from "@/services/adminService";
+import { adminService } from "@/services/adminService";
+import { useAdminList } from "@/hooks/useAdminList";
+import { ListLoadError, ListPagination } from "@/components/ui/ListLoadState";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import type { OrgStatus } from "@/types";
 import { 
   Building2, Search, CheckCircle2, Ban, 
   Mail, Phone, MapPin, Users, Calendar, 
-  Loader2, AlertCircle, ShieldCheck 
+  Loader2, AlertCircle
 } from "lucide-react";
 
 export default function AdminOrganizationsPage() {
@@ -18,40 +20,24 @@ export default function AdminOrganizationsPage() {
   const { showToast } = useToast();
   const { t, formatDate } = useTranslation();
 
-  const [organizations, setOrganizations] = useState<EnrichedOrganization[]>([]);
-  const [search, setSearch] = useState<string>("");
-  const [filterStatus, setFilterStatus] = useState<string>("ALL");
-  const [isLoading, setIsLoading] = useState(true);
+  const list = useAdminList(isAdmin ? user?.id : undefined, adminService.getOrganizationsPage);
+  const { search, setSearch, status: filterStatus, setStatus: setFilterStatus, isLoading } = list;
+  const organizations = list.data?.items ?? [];
+  const counts = list.data?.counts;
 
-  const loadData = useCallback(async () => {
-    setIsLoading(true);
-    try {
-      const list = await adminService.getAllOrganizations(filterStatus, search);
-      setOrganizations(list);
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setIsLoading(false);
-    }
-  }, [search, filterStatus]);
-
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
-
-  const handleUpdateStatus = async (orgId: string, nextStatus: any) => {
+  const handleUpdateStatus = async (orgId: string, nextStatus: OrgStatus) => {
     if (!user) return;
     try {
-      await adminService.updateOrganizationStatus(orgId, nextStatus, user);
+      await adminService.updateOrganizationStatus(orgId, nextStatus);
       showToast(
         nextStatus === "APPROVED" 
           ? t("common.saveSuccess")
           : t("common.updateSuccess"),
         nextStatus === "APPROVED" ? "success" : "info"
       );
-      loadData();
-    } catch (err: any) {
-      showToast(err.message || t("common.networkError"), "error");
+      list.refresh();
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : t("common.networkError"), "error");
     }
   };
 
@@ -103,10 +89,10 @@ export default function AdminOrganizationsPage() {
       {/* Filter Tabs */}
       <div className="flex items-center gap-2 border-b border-slate-200 pb-2 overflow-x-auto text-xs">
         {[
-          { key: "ALL", label: `${t("admin.orgs.tabs.all")} (${organizations.length})` },
-          { key: "PENDING", label: `${t("admin.orgs.tabs.pending")} (${organizations.filter(o => o.status === "PENDING").length})` },
-          { key: "APPROVED", label: `${t("admin.orgs.tabs.approved")} (${organizations.filter(o => o.status === "APPROVED").length})` },
-          { key: "SUSPENDED", label: `${t("admin.orgs.tabs.disabled")} (${organizations.filter(o => o.status === "SUSPENDED" || o.status === "REJECTED").length})` },
+          { key: "ALL", label: `${t("admin.orgs.tabs.all")} (${counts ? counts.ALL ?? 0 : "—"})` },
+          { key: "PENDING", label: `${t("admin.orgs.tabs.pending")} (${counts ? counts.PENDING ?? 0 : "—"})` },
+          { key: "APPROVED", label: `${t("admin.orgs.tabs.approved")} (${counts ? counts.APPROVED ?? 0 : "—"})` },
+          { key: "DISABLED", label: `${t("admin.orgs.tabs.disabled")} (${counts ? (counts.SUSPENDED ?? 0) + (counts.REJECTED ?? 0) : "—"})` },
         ].map((tab) => (
           <button
             key={tab.key}
@@ -123,6 +109,7 @@ export default function AdminOrganizationsPage() {
       </div>
 
       {/* Organizations List */}
+      <ListLoadError error={list.error} retry={list.refresh} />
       {isLoading ? (
         <div className="py-16 flex justify-center items-center text-slate-500 gap-2">
           <Loader2 className="w-5 h-5 animate-spin text-purple-600" />
@@ -155,19 +142,19 @@ export default function AdminOrganizationsPage() {
                   </span>
                   <span className="flex items-center gap-1">
                     <Mail className="w-3.5 h-3.5 text-slate-400" />
-                    {org.contactEmail}
+                    {org.email}
                   </span>
                   <span className="flex items-center gap-1">
                     <Phone className="w-3.5 h-3.5 text-slate-400" />
-                    {org.contactPhone}
+                    {org.phoneNumber}
                   </span>
                   <span className="flex items-center gap-1">
                     <Users className="w-3.5 h-3.5 text-slate-400" />
-                    {t("admin.orgs.membersCount", { count: org.membersCount })}
+                    {t("admin.orgs.membersCount", { count: org._count.members })}
                   </span>
                   <span className="flex items-center gap-1">
                     <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                    {t("admin.orgs.eventsCount", { count: org.eventsCount })}
+                    {t("admin.orgs.eventsCount", { count: org._count.events })}
                   </span>
                 </div>
               </div>
@@ -216,7 +203,7 @@ export default function AdminOrganizationsPage() {
             </div>
           ))}
         </div>
-      ) : (
+      ) : !list.error ? (
         <div className="bg-white rounded-2xl p-12 text-center border border-dashed border-slate-200">
           <AlertCircle className="w-10 h-10 text-slate-300 mx-auto mb-2" />
           <h3 className="text-sm font-semibold text-slate-700">{t("admin.orgs.noOrgsFound")}</h3>
@@ -224,7 +211,8 @@ export default function AdminOrganizationsPage() {
             {t("admin.orgs.noOrgsDesc")}
           </p>
         </div>
-      )}
+      ) : null}
+      <ListPagination {...list.pagination} />
     </div>
   );
 }

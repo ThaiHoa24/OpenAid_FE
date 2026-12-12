@@ -1,13 +1,16 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/components/ui/ToastProvider";
 import { useTranslation } from "@/hooks/useTranslation";
+import { useAdminList } from "@/hooks/useAdminList";
+import { useResourceQuery } from "@/hooks/useResourceQuery";
+import { ListLoadError, ListPagination } from "@/components/ui/ListLoadState";
 import { adminService } from "@/services/adminService";
 import { dashboardService } from "@/services/dashboardService";
-import { type EnrichedEvent } from "@/services/eventService";
+import type { EventStatus } from "@/types";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import {
   Calendar,
@@ -33,63 +36,61 @@ import {
   XCircle,
 } from "lucide-react";
 
-type ConfirmAction =
-  | { type: "APPROVE"; event: EnrichedEvent }
-  | { type: "REJECT"; event: EnrichedEvent }
-  | null;
+type ConfirmAction = {
+  type: "APPROVE" | "REJECT";
+  event: { id: string; title: string };
+} | null;
 
 export default function AdminEventsPage() {
   const { user, isAdmin } = useAuth();
   const { showToast } = useToast();
   const { t, formatDate } = useTranslation();
 
-  const [events, setEvents] = useState<EnrichedEvent[]>([]);
-  const [search, setSearch] = useState<string>("");
-  const [filterStatus, setFilterStatus] = useState<string>("ALL");
-  const [isLoading, setIsLoading] = useState(true);
+  const adminId = isAdmin ? user?.id : undefined;
+  const list = useAdminList(adminId, adminService.getEventsPage);
+  const { search, setSearch, status: filterStatus, setStatus: setFilterStatus, isLoading } = list;
+  const events = list.data?.items ?? [];
+  const counts = list.data?.counts;
+  const countLabel = (status: string) => counts ? counts[status] ?? 0 : "—";
+  const formatCategory = (category: string | null) => {
+    const value = category || "disaster_relief";
+    const key = `categories.${value}`;
+    const label = t(key);
+    return label === key ? value : label;
+  };
 
   // Detail modal & confirmation dialog state
-  const [selectedEvent, setSelectedEvent] = useState<EnrichedEvent | null>(null);
+  const [selection, setSelection] = useState<{ id: string; revision: number } | null>(null);
+  const detailRevision = useRef(0);
+  const selectedEventId = selection?.id;
+  const openEventDetail = (id: string) => {
+    setSelection({ id, revision: ++detailRevision.current });
+  };
   const [confirmAction, setConfirmAction] = useState<ConfirmAction>(null);
   const [rejectionReason, setRejectionReason] = useState<string>("");
   const [isSubmittingAction, setIsSubmittingAction] = useState(false);
-
-  const loadData = useCallback(async () => {
-    setIsLoading(true);
-    try {
-      const list = await adminService.getAllEvents({
-        search: search.trim() || undefined,
-      });
-      setEvents(list);
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setIsLoading(false);
-    }
-  }, [search]);
+  const loadDetail = useCallback(
+    (signal: AbortSignal) => adminService.getEventDetail(selectedEventId!, signal),
+    [selectedEventId],
+  );
+  const detail = useResourceQuery(
+    adminId && selection ? `${adminId}:${selection.id}:${selection.revision}` : null,
+    loadDetail,
+  );
+  const selectedEvent = detail.data;
 
   useEffect(() => {
-    loadData();
-  }, [loadData]);
-
-  useEffect(() => {
-    if (!selectedEvent && !confirmAction) return;
+    if (!selectedEventId && !confirmAction) return;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
       document.body.style.overflow = prevOverflow;
     };
-  }, [selectedEvent, confirmAction]);
+  }, [selectedEventId, confirmAction]);
 
   const handleStatusChange = async (
     eventId: string,
-    newStatus:
-      | "PUBLISHED"
-      | "CLOSED"
-      | "CANCELLED"
-      | "SUSPENDED"
-      | "DRAFT"
-      | "REJECTED",
+    newStatus: EventStatus | "SUSPENDED",
     reason?: string
   ) => {
     if (!user) return;
@@ -103,12 +104,12 @@ export default function AdminEventsPage() {
       } else {
         showToast(t("common.saveSuccess"), "success");
       }
-      setConfirmAction(null);
-      setSelectedEvent(null);
+      setConfirmAction((current) => current?.event.id === eventId ? null : current);
+      setSelection((current) => current?.id === eventId ? null : current);
       setRejectionReason("");
-      await loadData();
-    } catch (err: any) {
-      showToast(err.message || t("common.networkError"), "error");
+      list.refresh();
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : t("common.networkError"), "error");
     } finally {
       setIsSubmittingAction(false);
     }
@@ -138,8 +139,8 @@ export default function AdminEventsPage() {
     try {
       await dashboardService.exportEventReport(eventId, format);
       showToast("Đã xuất báo cáo tổng kết nghiệm thu thành công!", "success");
-    } catch (err: any) {
-      showToast(err.message || "Không thể xuất báo cáo nghiệm thu", "error");
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : "Không thể xuất báo cáo nghiệm thu", "error");
     }
   };
 
@@ -163,11 +164,7 @@ export default function AdminEventsPage() {
     );
   }
 
-  const pendingCount = events.filter((e) => e.status === "PENDING_APPROVAL").length;
-  const filteredEvents = events.filter((ev) => {
-    if (filterStatus === "ALL") return true;
-    return ev.status === filterStatus;
-  });
+  const pendingCount = counts?.PENDING_APPROVAL ?? 0;
 
   return (
     <div className="w-full space-y-6 animate-fadeIn pb-12">
@@ -199,31 +196,31 @@ export default function AdminEventsPage() {
       {/* Filter Tabs */}
       <div className="flex items-center gap-2 border-b border-slate-200 pb-2 overflow-x-auto text-xs">
         {[
-          { key: "ALL", label: `${t("admin.events.tabs.all")} (${events.length})` },
+          { key: "ALL", label: `${t("admin.events.tabs.all")} (${countLabel("ALL")})` },
           {
             key: "PENDING_APPROVAL",
-            label: `Đang chờ duyệt (${pendingCount})`,
+            label: `Đang chờ duyệt (${countLabel("PENDING_APPROVAL")})`,
             highlight: pendingCount > 0,
           },
           {
             key: "PUBLISHED",
-            label: `${t("admin.events.tabs.published")} (${events.filter((e) => e.status === "PUBLISHED").length})`,
+            label: `${t("admin.events.tabs.published")} (${countLabel("PUBLISHED")})`,
           },
           {
             key: "DRAFT",
-            label: `${t("admin.events.tabs.draft")} (${events.filter((e) => e.status === "DRAFT").length})`,
+            label: `${t("admin.events.tabs.draft")} (${countLabel("DRAFT")})`,
           },
           {
             key: "REJECTED",
-            label: `Bị từ chối (${events.filter((e) => e.status === "REJECTED").length})`,
+            label: `Bị từ chối (${countLabel("REJECTED")})`,
           },
           {
             key: "CLOSED",
-            label: `${t("admin.events.tabs.closed")} (${events.filter((e) => e.status === "CLOSED").length})`,
+            label: `${t("admin.events.tabs.closed")} (${countLabel("CLOSED")})`,
           },
           {
             key: "CANCELLED",
-            label: `${t("admin.events.tabs.cancelled")} (${events.filter((e) => e.status === "CANCELLED").length})`,
+            label: `${t("admin.events.tabs.cancelled")} (${countLabel("CANCELLED")})`,
           },
         ].map((tab) => (
           <button
@@ -248,23 +245,24 @@ export default function AdminEventsPage() {
       </div>
 
       {/* Events List */}
+      <ListLoadError error={list.error} retry={list.refresh} />
       {isLoading ? (
         <div className="py-16 flex justify-center items-center text-slate-500 gap-2">
           <Loader2 className="w-5 h-5 animate-spin text-emerald-600" />
           <span className="text-xs">{t("common.loading")}</span>
         </div>
-      ) : filteredEvents.length > 0 ? (
+      ) : events.length > 0 ? (
         <div className="grid grid-cols-1 gap-4">
-          {filteredEvents.map((ev) => (
+          {events.map((ev) => (
             <div
               key={ev.id}
               role="button"
               tabIndex={0}
-              onClick={() => setSelectedEvent(ev)}
+              onClick={() => openEventDetail(ev.id)}
               onKeyDown={(e) => {
                 if (e.key === "Enter" || e.key === " ") {
                   e.preventDefault();
-                  setSelectedEvent(ev);
+                  openEventDetail(ev.id);
                 }
               }}
               className={`group bg-white rounded-3xl p-6 border shadow-sm hover:shadow-md transition-all cursor-pointer flex flex-col md:flex-row md:items-center justify-between gap-6 ${
@@ -277,12 +275,10 @@ export default function AdminEventsPage() {
                 <div className="flex flex-wrap items-center gap-2.5">
                   <StatusBadge status={ev.status} />
                   <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700">
-                    {t(`categories.${ev.category}`) !== `categories.${ev.category}`
-                      ? t(`categories.${ev.category}`)
-                      : ev.category}
+                    {formatCategory(ev.category)}
                   </span>
                   <span className="text-xs text-slate-500">
-                    {t("admin.events.areaLabel", { area: ev.area })}
+                    {t("admin.events.areaLabel", { area: ev.location })}
                   </span>
                 </div>
 
@@ -312,7 +308,7 @@ export default function AdminEventsPage() {
                   </span>
                   <span className="flex items-center gap-1">
                     <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                    {formatDate(ev.startDate)} - {formatDate(ev.endDate)}
+                    {formatDate(ev.startDate)} - {formatDate(ev.endDate ?? ev.startDate)}
                   </span>
                   <span className="flex items-center gap-1">
                     <Users className="w-3.5 h-3.5 text-slate-400" />
@@ -451,7 +447,7 @@ export default function AdminEventsPage() {
             </div>
           ))}
         </div>
-      ) : (
+      ) : !list.error ? (
         <div className="bg-white rounded-2xl p-12 text-center border border-dashed border-slate-200">
           <AlertCircle className="w-10 h-10 text-slate-300 mx-auto mb-2" />
           <h3 className="text-sm font-semibold text-slate-700">
@@ -461,13 +457,42 @@ export default function AdminEventsPage() {
             {t("admin.events.noEventsDesc")}
           </p>
         </div>
-      )}
+      ) : null}
+      <ListPagination {...list.pagination} />
 
       {/* Campaign Detail & Review Modal */}
+      {selectedEventId && !selectedEvent && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Chi tiết chiến dịch"
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setSelection(null)}
+        >
+          <div className="w-full max-w-lg rounded-3xl bg-white p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <div className="mb-4 flex items-center justify-between">
+              <h2 className="text-sm font-bold text-slate-900">Chi tiết chiến dịch</h2>
+              <button type="button" aria-label="Đóng" onClick={() => setSelection(null)}>
+                <X className="w-5 h-5 text-slate-500" />
+              </button>
+            </div>
+            {detail.isLoading && (
+              <div role="status" className="flex items-center gap-2 text-xs text-slate-500">
+                <Loader2 className="w-4 h-4 animate-spin" />
+                {t("common.loading")}
+              </div>
+            )}
+            <ListLoadError error={detail.error} retry={detail.refresh} />
+          </div>
+        </div>
+      )}
       {selectedEvent && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Chi tiết chiến dịch"
           className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-hidden"
-          onClick={() => setSelectedEvent(null)}
+          onClick={() => setSelection(null)}
         >
           <div
             className="bg-white rounded-3xl max-w-4xl w-full shadow-2xl max-h-[90vh] overflow-hidden flex flex-col"
@@ -479,10 +504,7 @@ export default function AdminEventsPage() {
                 <div className="flex flex-wrap items-center gap-2">
                   <StatusBadge status={selectedEvent.status} />
                   <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700">
-                    {t(`categories.${selectedEvent.category}`) !==
-                    `categories.${selectedEvent.category}`
-                      ? t(`categories.${selectedEvent.category}`)
-                      : selectedEvent.category}
+                    {formatCategory(selectedEvent.category)}
                   </span>
                 </div>
                 <h2 className="text-lg font-bold text-slate-900">
@@ -494,7 +516,8 @@ export default function AdminEventsPage() {
               </div>
               <button
                 type="button"
-                onClick={() => setSelectedEvent(null)}
+                aria-label="Đóng"
+                onClick={() => setSelection(null)}
                 className="p-1.5 rounded-xl text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition cursor-pointer"
               >
                 <X className="w-5 h-5" />
@@ -721,7 +744,7 @@ export default function AdminEventsPage() {
             <div className="shrink-0 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-6 sm:px-8 py-4 bg-slate-50/70">
               <button
                 type="button"
-                onClick={() => setSelectedEvent(null)}
+                onClick={() => setSelection(null)}
                 className="px-4 py-2 rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 text-xs font-semibold transition cursor-pointer"
               >
                 Đóng
