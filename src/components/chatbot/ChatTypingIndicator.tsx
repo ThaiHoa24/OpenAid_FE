@@ -5,26 +5,26 @@ import styles from "./chatbot.module.css";
 export function ChatTypingIndicator() {
   return (
     <div
-      className={`flex items-start gap-3.5 ${styles.messageEnter}`}
+      className={`flex items-center gap-3.5 ${styles.messageEnter}`}
       role="status"
       aria-live="polite"
       aria-label="OpenAid AI đang trả lời"
     >
-      <OpenAidAIIcon size="sm" className="mt-0.5" />
-      <div className="flex items-center gap-3 px-4 py-3 rounded-2xl rounded-tl-md bg-white border border-brand-border/80 shadow-subtle">
-        <div className="flex items-center gap-1.5" aria-hidden="true">
+      <OpenAidAIIcon size="sm" className="shrink-0" />
+      <div className="flex items-center gap-2.5 py-1">
+        <div className="flex items-center gap-1" aria-hidden="true">
           <span
-            className={`w-2 h-2 rounded-full bg-forest-500 ${styles.typingDot}`}
+            className={`w-1.5 h-1.5 rounded-full bg-forest-600 ${styles.typingDot}`}
           />
           <span
-            className={`w-2 h-2 rounded-full bg-forest-400 ${styles.typingDot2}`}
+            className={`w-1.5 h-1.5 rounded-full bg-forest-500 ${styles.typingDot2}`}
           />
           <span
-            className={`w-2 h-2 rounded-full bg-forest-300 ${styles.typingDot3}`}
+            className={`w-1.5 h-1.5 rounded-full bg-forest-400 ${styles.typingDot3}`}
           />
         </div>
-        <span className="text-xs font-medium text-brand-muted">
-          OpenAid AI đang soạn câu trả lời...
+        <span className="text-sm text-brand-muted">
+          OpenAid AI đang suy nghĩ...
         </span>
       </div>
     </div>

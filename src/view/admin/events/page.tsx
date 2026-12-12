@@ -22,7 +22,6 @@ import {
   AlertCircle,
   Download,
   FileSpreadsheet,
-  Eye,
   X,
   Building2,
   UserCheck,
@@ -259,10 +258,19 @@ export default function AdminEventsPage() {
           {filteredEvents.map((ev) => (
             <div
               key={ev.id}
-              className={`bg-white rounded-3xl p-6 border shadow-sm hover:shadow-md transition-shadow flex flex-col md:flex-row md:items-center justify-between gap-6 ${
+              role="button"
+              tabIndex={0}
+              onClick={() => setSelectedEvent(ev)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  setSelectedEvent(ev);
+                }
+              }}
+              className={`group bg-white rounded-3xl p-6 border shadow-sm hover:shadow-md transition-all cursor-pointer flex flex-col md:flex-row md:items-center justify-between gap-6 ${
                 ev.status === "PENDING_APPROVAL"
-                  ? "border-amber-300/90 ring-1 ring-amber-100"
-                  : "border-slate-200/80"
+                  ? "border-amber-300/90 ring-1 ring-amber-100 hover:border-amber-400"
+                  : "border-slate-200/80 hover:border-emerald-300"
               }`}
             >
               <div className="space-y-3 flex-1">
@@ -330,24 +338,11 @@ export default function AdminEventsPage() {
               </div>
 
               {/* Action Buttons */}
-              <div className="md:border-l md:pl-6 border-slate-100 flex flex-wrap md:flex-col items-center md:items-end justify-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setSelectedEvent(ev)}
-                  className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer ${
-                    ev.status === "PENDING_APPROVAL"
-                      ? "bg-amber-600 hover:bg-amber-700 text-white shadow-sm"
-                      : "bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200"
-                  }`}
-                >
-                  <Eye className="w-3.5 h-3.5" />
-                  <span>
-                    {ev.status === "PENDING_APPROVAL"
-                      ? "Xem chi tiết & Xét duyệt"
-                      : "Xem chi tiết"}
-                  </span>
-                </button>
-
+              <div
+                onClick={(e) => e.stopPropagation()}
+                onKeyDown={(e) => e.stopPropagation()}
+                className="md:border-l md:pl-6 border-slate-100 flex flex-wrap md:flex-col items-center md:items-end justify-center gap-2 shrink-0 cursor-default"
+              >
                 {ev.status === "PENDING_APPROVAL" && (
                   <div className="flex items-center gap-1.5">
                     <button

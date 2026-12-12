@@ -108,18 +108,18 @@ export function ChatMessageList({
         aria-label="Nội dung hội thoại"
         aria-busy={isSwitching}
       >
-        <div className="w-full max-w-[880px] mx-auto px-4 sm:px-6 pt-5 pb-6 space-y-5">
+        <div className="w-full max-w-[820px] mx-auto px-4 sm:px-6 pt-6 pb-8 space-y-7">
           {isSwitching ? (
-            <div className="space-y-4 py-2" aria-label="Đang tải hội thoại">
+            <div className="space-y-6 py-2" aria-label="Đang tải hội thoại">
               <div className="flex justify-end">
                 <div className="h-11 w-56 rounded-2xl bg-mint-100/70 animate-pulse" />
               </div>
               <div className="flex items-start gap-3.5">
                 <div className="w-8 h-8 rounded-xl bg-mint-100 animate-pulse shrink-0" />
-                <div className="flex-1 space-y-2.5 p-4 rounded-2xl bg-white border border-brand-border/60">
-                  <div className="h-3.5 w-1/3 rounded bg-mint-50 animate-pulse" />
-                  <div className="h-3 w-full rounded bg-brand-sand/70 animate-pulse" />
-                  <div className="h-3 w-4/5 rounded bg-brand-sand/70 animate-pulse" />
+                <div className="flex-1 space-y-2.5 pt-1">
+                  <div className="h-4 w-1/3 rounded bg-forest-100/70 animate-pulse" />
+                  <div className="h-3.5 w-full rounded bg-[#E5E7EB]/80 animate-pulse" />
+                  <div className="h-3.5 w-4/5 rounded bg-[#E5E7EB]/80 animate-pulse" />
                 </div>
               </div>
             </div>

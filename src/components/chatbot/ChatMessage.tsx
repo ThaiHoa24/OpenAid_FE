@@ -11,7 +11,10 @@ import {
   ThumbsUp,
 } from "lucide-react";
 import { useToast } from "@/components/ui/ToastProvider";
-import type { ChatFeedback, ChatMessage as ChatMessageType } from "@/types/chatbot";
+import type {
+  ChatFeedback,
+  ChatMessage as ChatMessageType,
+} from "@/types/chatbot";
 import { CampaignRecommendationCard } from "./CampaignRecommendationCard";
 import { OpenAidAIIcon } from "./OpenAidAIIcon";
 import styles from "./chatbot.module.css";
@@ -24,41 +27,71 @@ interface ChatMessageProps {
 }
 
 /**
- * Safely renders inline formatting: **bold**, *italic*, and [label](/path) links.
+ * Validates hyperlink URLs to prevent XSS (blocks javascript:, data:, vbscript:, etc.).
+ */
+function isSafeHref(href: string): boolean {
+  const trimmed = href.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith("/") && !trimmed.startsWith("//")) return true;
+  if (/^(https?:\/\/|mailto:)/i.test(trimmed)) return true;
+  return false;
+}
+
+/**
+ * Safely renders inline Markdown: `inline code`, **bold**, *italic*, and [label](href) links.
+ * Never uses dangerouslySetInnerHTML.
  */
 function renderInlineText(text: string, keyPrefix: string): React.ReactNode[] {
-  const tokenRegex = /(\*\*[^*]+\*\*|\*[^*]+\*|\[[^\]]+\]\([^)]+\))/g;
+  const tokenRegex =
+    /(`[^`\n]+`|\*\*[^*\n]+\*\*|\*[^*\n]+\*|\[[^\]]+\]\([^)\s]+\))/g;
   const parts = text.split(tokenRegex);
 
   return parts.map((part, idx) => {
     const key = `${keyPrefix}-${idx}`;
 
-    if (part.startsWith("**") && part.endsWith("**")) {
+    // Inline code
+    if (part.startsWith("`") && part.endsWith("`") && part.length > 2) {
       return (
-        <strong key={key} className="font-semibold text-brand-dark">
-          {part.slice(2, -2)}
+        <code
+          key={key}
+          className="px-1.5 py-0.5 rounded-md bg-forest-50 text-forest-800 border border-forest-100 font-mono text-[13.5px] break-words"
+        >
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+
+    // Bold
+    if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
+      return (
+        <strong key={key} className="font-semibold text-[#111827]">
+          {renderInlineText(part.slice(2, -2), `${key}-b`)}
         </strong>
       );
     }
 
+    // Italic
     if (part.startsWith("*") && part.endsWith("*") && part.length > 2) {
       return (
-        <em key={key} className="italic text-brand-muted">
-          {part.slice(1, -1)}
+        <em key={key} className="italic text-[#374151]">
+          {renderInlineText(part.slice(1, -1), `${key}-i`)}
         </em>
       );
     }
 
-    const linkMatch = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(part);
+    // Markdown link [label](href)
+    const linkMatch = /^\[([^\]]+)\]\(([^)\s]+)\)$/.exec(part);
     if (linkMatch) {
       const [, label, href] = linkMatch;
-      const isInternal = href.startsWith("/");
-      if (isInternal) {
+      if (!isSafeHref(href)) {
+        return <React.Fragment key={key}>{label}</React.Fragment>;
+      }
+      if (href.startsWith("/")) {
         return (
           <Link
             key={key}
             href={href}
-            className="font-semibold text-forest-700 underline decoration-forest-300 underline-offset-2 hover:text-amber-600 hover:decoration-amber-400 transition-colors"
+            className="font-medium text-forest-700 underline decoration-forest-300 underline-offset-3 hover:text-forest-900 hover:decoration-forest-600 transition-colors"
           >
             {label}
           </Link>
@@ -70,52 +103,172 @@ function renderInlineText(text: string, keyPrefix: string): React.ReactNode[] {
           href={href}
           target="_blank"
           rel="noopener noreferrer"
-          className="font-semibold text-forest-700 underline decoration-forest-300 underline-offset-2 hover:text-amber-600 transition-colors"
+          className="font-medium text-forest-700 underline decoration-forest-300 underline-offset-3 hover:text-forest-900 hover:decoration-forest-600 transition-colors"
         >
           {label}
         </a>
       );
     }
 
-    return <React.Fragment key={key}>{part}</React.Fragment>;
+    // Clean stray unclosed bold markers if any
+    const cleaned = part.replace(/\*\*/g, "");
+    return <React.Fragment key={key}>{cleaned}</React.Fragment>;
   });
 }
 
+function CodeBlock({
+  code,
+  language,
+}: {
+  code: string;
+  language?: string;
+}) {
+  const [copied, setCopied] = useState(false);
+
+  const handleCopyCode = async () => {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1600);
+    } catch {
+      // Ignore clipboard failures
+    }
+  };
+
+  return (
+    <div className="my-4 overflow-hidden rounded-xl border border-[#E5E7EB] bg-[#F3F6F4]">
+      <div className="flex items-center justify-between px-3.5 py-2 border-b border-[#E5E7EB] bg-white/70 text-xs text-brand-muted">
+        <span className="font-mono font-medium uppercase tracking-wide">
+          {language || "text"}
+        </span>
+        <button
+          type="button"
+          onClick={handleCopyCode}
+          className="inline-flex items-center gap-1 text-xs font-medium text-brand-muted hover:text-forest-700 transition-colors cursor-pointer"
+        >
+          {copied ? (
+            <>
+              <Check className="w-3.5 h-3.5 text-forest-600" />
+              <span>Đã chép</span>
+            </>
+          ) : (
+            <>
+              <Copy className="w-3.5 h-3.5" />
+              <span>Sao chép</span>
+            </>
+          )}
+        </button>
+      </div>
+      <pre className="p-3.5 overflow-x-auto text-[13.5px] leading-relaxed font-mono text-[#1F2937]">
+        <code>{code}</code>
+      </pre>
+    </div>
+  );
+}
+
+interface ParsedListItem {
+  indent: number;
+  ordered: boolean;
+  num?: number;
+  text: string;
+}
+
+function getIndentWidth(rawLine: string): number {
+  let count = 0;
+  for (const ch of rawLine) {
+    if (ch === " ") count += 1;
+    else if (ch === "\t") count += 2;
+    else break;
+  }
+  return count;
+}
+
+function isListLine(rawLine: string): boolean {
+  const trimmed = rawLine.trim();
+  return /^([-*+])\s+/.test(trimmed) || /^\d+\.\s+/.test(trimmed);
+}
+
 /**
- * Lightweight, safe structured content renderer supporting headings, paragraphs,
- * unordered/ordered lists, and simple markdown tables.
+ * Clean, lightweight, XSS-safe Markdown renderer supporting:
+ * Headings (#-####), paragraphs, bold/italic, inline code, fenced code blocks,
+ * ordered/unordered & nested lists, responsive tables, links, and horizontal dividers.
  */
-function renderStructuredContent(content: string): React.ReactNode {
-  const lines = content.split("\n");
+function renderMarkdownContent(content: string): React.ReactNode {
+  const lines = content.replace(/\r\n/g, "\n").split("\n");
   const blocks: React.ReactNode[] = [];
   let i = 0;
-  let runningOrderNumber = 0;
+  let runningTopOrdered = 0;
 
   while (i < lines.length) {
-    const line = lines[i].trim();
+    const rawLine = lines[i];
+    const trimmed = rawLine.trim();
 
-    if (!line) {
+    if (!trimmed) {
       i++;
       continue;
     }
 
-    // Heading ### or ##
-    if (line.startsWith("### ") || line.startsWith("## ")) {
-      const text = line.replace(/^#{2,3}\s+/, "");
+    // Fenced code block ```lang
+    if (trimmed.startsWith("```")) {
+      const language = trimmed.slice(3).trim();
+      const codeLines: string[] = [];
+      i++;
+      while (i < lines.length && !lines[i].trim().startsWith("```")) {
+        codeLines.push(lines[i]);
+        i++;
+      }
+      if (i < lines.length && lines[i].trim().startsWith("```")) {
+        i++;
+      }
       blocks.push(
-        <h3
-          key={`h-${i}`}
-          className="font-heading text-base font-bold text-brand-dark mt-3 mb-2 first:mt-0"
-        >
-          {renderInlineText(text, `h-${i}`)}
-        </h3>
+        <CodeBlock
+          key={`code-${i}`}
+          language={language}
+          code={codeLines.join("\n")}
+        />
+      );
+      continue;
+    }
+
+    // Horizontal divider --- / *** / ___
+    if (/^([-*_])\1{2,}$/.test(trimmed)) {
+      blocks.push(
+        <hr key={`hr-${i}`} className="my-5 border-t border-[#E5E7EB]" />
       );
       i++;
       continue;
     }
 
+    // Headings (# to ####)
+    const headingMatch = /^(#{1,4})\s+(.+)$/.exec(trimmed);
+    if (headingMatch) {
+      const level = headingMatch[1].length;
+      const headingText = headingMatch[2].replace(/\s+#+$/, "");
+      if (level <= 2) {
+        blocks.push(
+          <h3
+            key={`h-${i}`}
+            className="font-heading text-[18px] sm:text-[19px] font-semibold text-[#111827] leading-snug mt-6 mb-2.5 first:mt-0"
+          >
+            {renderInlineText(headingText, `h-${i}`)}
+          </h3>
+        );
+      } else {
+        blocks.push(
+          <h4
+            key={`h-${i}`}
+            className="font-heading text-[16px] sm:text-[17px] font-semibold text-[#111827] leading-snug mt-5 mb-2 first:mt-0"
+          >
+            {renderInlineText(headingText, `h-${i}`)}
+          </h4>
+        );
+      }
+      i++;
+      continue;
+    }
+
     // Markdown table
-    if (line.startsWith("|") && line.endsWith("|")) {
+    if (trimmed.startsWith("|") && trimmed.endsWith("|")) {
       const tableLines: string[] = [];
       while (
         i < lines.length &&
@@ -136,17 +289,17 @@ function renderStructuredContent(content: string): React.ReactNode {
         const headers = parseRow(tableLines[0]);
         const bodyRows = tableLines
           .slice(1)
-          .filter((r) => !/^\|[\s:-]+\|$/.test(r.replace(/\|/g, "|")))
+          .filter((r) => !/^\|[\s:|-]+\|$/.test(r))
           .map(parseRow);
 
         blocks.push(
           <div
             key={`tbl-${i}`}
-            className="my-3 overflow-x-auto rounded-xl border border-brand-border bg-white"
+            className="my-4 overflow-x-auto rounded-xl border border-[#E5E7EB] bg-white"
           >
-            <table className="w-full text-left text-xs sm:text-[13px] border-collapse">
+            <table className="w-full text-left text-[13.5px] sm:text-sm border-collapse">
               <thead>
-                <tr className="bg-mint-50/80 border-b border-brand-border">
+                <tr className="bg-[#F3F7F4] border-b border-[#E5E7EB]">
                   {headers.map((header, hIdx) => (
                     <th
                       key={hIdx}
@@ -157,16 +310,16 @@ function renderStructuredContent(content: string): React.ReactNode {
                   ))}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-brand-border/60">
+              <tbody className="divide-y divide-[#E5E7EB]/80">
                 {bodyRows.map((row, rIdx) => (
                   <tr
                     key={rIdx}
-                    className="hover:bg-main-bg/70 transition-colors"
+                    className="hover:bg-[#F8FAF9] transition-colors"
                   >
                     {row.map((cell, cIdx) => (
                       <td
                         key={cIdx}
-                        className="px-3.5 py-2.5 text-brand-dark/90 align-top"
+                        className="px-3.5 py-2.5 text-[#1F2937] align-top leading-relaxed"
                       >
                         {renderInlineText(cell, `td-${i}-${rIdx}-${cIdx}`)}
                       </td>
@@ -181,157 +334,121 @@ function renderStructuredContent(content: string): React.ReactNode {
       }
     }
 
-    // Unordered list
-    if (line.startsWith("- ")) {
-      const items: string[] = [];
-      while (i < lines.length && lines[i].trim().startsWith("- ")) {
-        items.push(lines[i].trim().slice(2));
+    // Lists (ordered, unordered, and nested lists with accurate sequential numbering)
+    if (isListLine(rawLine)) {
+      const items: ParsedListItem[] = [];
+      const baseIndent = getIndentWidth(rawLine);
+
+      while (i < lines.length) {
+        const curRaw = lines[i];
+        const curTrim = curRaw.trim();
+
+        if (!curTrim) {
+          // Allow single blank line between list items if next non-empty line continues the list
+          let peek = i + 1;
+          while (peek < lines.length && !lines[peek].trim()) peek++;
+          if (peek < lines.length && isListLine(lines[peek])) {
+            i = peek;
+            continue;
+          }
+          break;
+        }
+
+        if (!isListLine(curRaw)) break;
+
+        const indent = Math.max(0, getIndentWidth(curRaw) - baseIndent);
+        const ordMatch = /^(\d+)\.\s+(.*)$/.exec(curTrim);
+        if (ordMatch) {
+          const parsedNum = Number(ordMatch[1]);
+          let displayNum = parsedNum;
+          if (indent === 0) {
+            runningTopOrdered =
+              parsedNum > runningTopOrdered
+                ? parsedNum
+                : runningTopOrdered + 1;
+            displayNum = runningTopOrdered;
+          }
+          items.push({
+            indent,
+            ordered: true,
+            num: displayNum,
+            text: ordMatch[2],
+          });
+        } else {
+          items.push({
+            indent,
+            ordered: false,
+            text: curTrim.replace(/^[-*+]\s+/, ""),
+          });
+        }
         i++;
       }
+
       blocks.push(
-        <ul key={`ul-${i}`} className="my-2 space-y-1.5 pl-1">
-          {items.map((item, idx) => (
-            <li
-              key={idx}
-              className="flex items-start gap-2.5 text-sm leading-relaxed text-brand-dark/90"
-            >
-              <span
-                className="w-1.5 h-1.5 rounded-full bg-forest-500 shrink-0 mt-2"
-                aria-hidden="true"
-              />
-              <span className="min-w-0">
-                {renderInlineText(item, `ul-${i}-${idx}`)}
-              </span>
-            </li>
-          ))}
+        <ul key={`list-${i}`} className="my-3.5 space-y-2">
+          {items.map((item, idx) => {
+            const nestLevel = Math.min(2, Math.floor(item.indent / 2));
+            const indentClass =
+              nestLevel === 0 ? "" : nestLevel === 1 ? "pl-6" : "pl-11";
+
+            return (
+              <li
+                key={idx}
+                className={`flex items-start gap-2.5 text-[15px] sm:text-[15.5px] leading-[1.7] text-[#1F2937] ${indentClass}`}
+              >
+                {item.ordered ? (
+                  <span className="inline-flex items-center justify-center min-w-[22px] h-[22px] px-1 rounded-full bg-mint-100 text-forest-800 text-xs font-semibold shrink-0 mt-1">
+                    {item.num}
+                  </span>
+                ) : (
+                  <span
+                    className={`shrink-0 rounded-full mt-2.5 ${
+                      nestLevel === 0
+                        ? "w-1.5 h-1.5 bg-forest-600"
+                        : "w-1.5 h-1.5 border border-forest-500 bg-transparent"
+                    }`}
+                    aria-hidden="true"
+                  />
+                )}
+                <span className="min-w-0 flex-1">
+                  {renderInlineText(item.text, `li-${i}-${idx}`)}
+                </span>
+              </li>
+            );
+          })}
         </ul>
       );
       continue;
     }
 
-    // Ordered list (preserves accurate numbering & groups numbered sections with child bullets into distinct blocks)
-    if (/^\d+\.\s+/.test(line)) {
-      const firstMatch = /^(\d+)\.\s+(.*)$/.exec(line);
-      const parsedFirstNum = firstMatch ? Number(firstMatch[1]) : 1;
-      const firstText = firstMatch ? firstMatch[2] : line;
-
-      // Look ahead past blank lines to see if this numbered item has child bullet items ("- " or "* ")
-      let lookAhead = i + 1;
-      while (lookAhead < lines.length && !lines[lookAhead].trim()) {
-        lookAhead++;
+    // Regular paragraph (merge consecutive plain lines into one paragraph)
+    const paraLines: string[] = [trimmed];
+    i++;
+    while (i < lines.length) {
+      const nextRaw = lines[i];
+      const nextTrim = nextRaw.trim();
+      if (
+        !nextTrim ||
+        nextTrim.startsWith("```") ||
+        nextTrim.startsWith("#") ||
+        /^([-*_])\1{2,}$/.test(nextTrim) ||
+        (nextTrim.startsWith("|") && nextTrim.endsWith("|")) ||
+        isListLine(nextRaw)
+      ) {
+        break;
       }
-      const hasChildBullets =
-        lookAhead < lines.length && /^[-*]\s+/.test(lines[lookAhead].trim());
-
-      if (hasChildBullets) {
-        runningOrderNumber =
-          parsedFirstNum > runningOrderNumber
-            ? parsedFirstNum
-            : runningOrderNumber + 1;
-        const displayNum = runningOrderNumber;
-
-        i = lookAhead;
-        const childBullets: string[] = [];
-        while (i < lines.length) {
-          const cur = lines[i].trim();
-          if (!cur) {
-            // Check if next non-empty line is still a bullet
-            let nextIdx = i + 1;
-            while (nextIdx < lines.length && !lines[nextIdx].trim()) nextIdx++;
-            if (
-              nextIdx < lines.length &&
-              /^[-*]\s+/.test(lines[nextIdx].trim())
-            ) {
-              i = nextIdx;
-              continue;
-            }
-            break;
-          }
-          if (/^[-*]\s+/.test(cur)) {
-            childBullets.push(cur.replace(/^[-*]\s+/, ""));
-            i++;
-          } else {
-            break;
-          }
-        }
-
-        blocks.push(
-          <div
-            key={`section-${i}-${displayNum}`}
-            className="my-2.5 rounded-2xl border border-brand-border/80 bg-main-bg/65 p-3.5 sm:p-4 shadow-2xs"
-          >
-            <div className="flex items-start gap-2.5">
-              <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-forest-700 text-white text-xs font-bold shrink-0 mt-0.5">
-                {displayNum}
-              </span>
-              <div className="min-w-0 font-heading text-[15px] sm:text-base font-bold text-brand-dark leading-snug">
-                {renderInlineText(firstText, `sec-h-${i}-${displayNum}`)}
-              </div>
-            </div>
-            <ul className="mt-2.5 space-y-1.5 pl-8">
-              {childBullets.map((bullet, bIdx) => (
-                <li
-                  key={bIdx}
-                  className="flex items-start gap-2 text-sm leading-relaxed text-brand-dark/90"
-                >
-                  <span
-                    className="w-1.5 h-1.5 rounded-full bg-forest-500 shrink-0 mt-2"
-                    aria-hidden="true"
-                  />
-                  <span className="min-w-0">
-                    {renderInlineText(bullet, `sec-b-${i}-${bIdx}`)}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        );
-        continue;
-      }
-
-      // Standard contiguous ordered list
-      const items: Array<{ num: number; text: string }> = [];
-      while (i < lines.length && /^\d+\.\s+/.test(lines[i].trim())) {
-        const m = /^(\d+)\.\s+(.*)$/.exec(lines[i].trim());
-        const parsedNum = m ? Number(m[1]) : items.length + 1;
-        runningOrderNumber =
-          parsedNum > runningOrderNumber ? parsedNum : runningOrderNumber + 1;
-        items.push({
-          num: runningOrderNumber,
-          text: m ? m[2] : lines[i].trim(),
-        });
-        i++;
-      }
-      blocks.push(
-        <ol key={`ol-${i}`} className="my-2 space-y-2 pl-1">
-          {items.map((item, idx) => (
-            <li
-              key={idx}
-              className="flex items-start gap-2.5 text-sm leading-relaxed text-brand-dark/90"
-            >
-              <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-mint-100 text-forest-700 text-[11px] font-bold shrink-0 mt-0.5">
-                {item.num}
-              </span>
-              <span className="min-w-0">
-                {renderInlineText(item.text, `ol-${i}-${idx}`)}
-              </span>
-            </li>
-          ))}
-        </ol>
-      );
-      continue;
+      paraLines.push(nextTrim);
+      i++;
     }
 
-    // Regular paragraph
     blocks.push(
       <p
         key={`p-${i}`}
-        className="text-sm leading-relaxed text-brand-dark/90 my-2 first:mt-0 last:mb-0"
+        className="text-[15px] sm:text-[15.5px] leading-[1.7] text-[#1F2937] my-3.5 first:mt-0 last:mb-0"
       >
-        {renderInlineText(line, `p-${i}`)}
+        {renderInlineText(paraLines.join(" "), `p-${i}`)}
       </p>
     );
-    i++;
   }
 
   return blocks;
@@ -358,6 +475,7 @@ export function ChatMessage({
     }
   };
 
+  // User message (preserved)
   if (message.role === "user") {
     return (
       <div
@@ -365,7 +483,7 @@ export function ChatMessage({
         data-role="user"
       >
         <div className="max-w-[85%] sm:max-w-[74%] flex flex-col items-end">
-          <div className="px-4 py-3 rounded-2xl rounded-tr-md bg-mint-100 text-brand-dark text-sm leading-relaxed shadow-subtle border border-mint-200/70 break-words whitespace-pre-wrap">
+          <div className="px-4 py-3 rounded-2xl rounded-tr-md bg-mint-100 text-brand-dark text-[15px] leading-relaxed shadow-subtle border border-mint-200/70 break-words whitespace-pre-wrap">
             {message.content}
           </div>
           <span className="mt-1 px-1 text-[11px] text-brand-muted/80">
@@ -376,23 +494,23 @@ export function ChatMessage({
     );
   }
 
-  // Assistant Error State
+  // Assistant Error State (lightweight alert)
   if (message.status === "error") {
     return (
       <div
         className={`flex items-start gap-3.5 ${styles.messageEnter}`}
         data-role="assistant-error"
       >
-        <OpenAidAIIcon size="sm" className="mt-0.5" />
-        <div className="flex-1 min-w-0 max-w-2xl">
-          <div className="p-4 rounded-2xl rounded-tl-md bg-rose-50/90 border border-rose-200 text-rose-900">
+        <OpenAidAIIcon size="sm" className="mt-0.5 shrink-0" />
+        <div className="flex-1 min-w-0">
+          <div className="p-4 rounded-xl bg-rose-50/80 border border-rose-200/90 text-rose-900">
             <div className="flex items-start gap-2.5">
               <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-semibold text-rose-900">
                   Không thể hoàn tất phản hồi
                 </p>
-                <p className="text-xs sm:text-[13px] text-rose-700 mt-1 leading-relaxed">
+                <p className="text-sm text-rose-700 mt-1 leading-relaxed">
                   {message.errorMessage ||
                     "Đã xảy ra gián đoạn tạm thời. Bạn vui lòng thử lại."}
                 </p>
@@ -400,7 +518,7 @@ export function ChatMessage({
                   type="button"
                   disabled={isTyping}
                   onClick={() => onRegenerate(message.id)}
-                  className="mt-3 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-white border border-rose-200 text-xs font-semibold text-rose-700 hover:bg-rose-100/70 disabled:opacity-50 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-600"
+                  className="mt-3 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-white border border-rose-200 text-xs font-semibold text-rose-700 hover:bg-rose-100/70 disabled:opacity-50 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-600"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   <span>Thử lại</span>
@@ -413,35 +531,33 @@ export function ChatMessage({
     );
   }
 
-  // Normal Assistant Response
+  // Assistant Response — Clean, containerless typography directly on conversation canvas
   return (
     <div
       className={`group flex items-start gap-3.5 ${styles.messageEnter}`}
       data-role="assistant"
     >
-      <OpenAidAIIcon size="sm" className="mt-0.5" />
+      <OpenAidAIIcon size="sm" className="mt-0.5 shrink-0" />
 
-      <div className="flex-1 min-w-0">
-        <div className="rounded-2xl rounded-tl-md bg-white/90 px-4 sm:px-5 py-3.5 sm:py-4 border border-brand-border/75 shadow-subtle">
-          <div className="break-words">
-            {renderStructuredContent(message.content)}
-          </div>
-
-          {message.campaigns && message.campaigns.length > 0 && (
-            <div className="mt-4 pt-3.5 border-t border-brand-border/70 space-y-3">
-              {message.campaigns.map((campaign, idx) => (
-                <CampaignRecommendationCard
-                  key={campaign.id}
-                  campaign={campaign}
-                  index={idx + 1}
-                />
-              ))}
-            </div>
-          )}
+      <div className="flex-1 min-w-0 pt-0.5">
+        <div className="break-words">
+          {renderMarkdownContent(message.content)}
         </div>
 
-        {/* Action Toolbar */}
-        <div className="mt-1.5 flex items-center justify-between gap-2 px-1">
+        {message.campaigns && message.campaigns.length > 0 && (
+          <div className="mt-5 space-y-3">
+            {message.campaigns.map((campaign, idx) => (
+              <CampaignRecommendationCard
+                key={campaign.id}
+                campaign={campaign}
+                index={idx + 1}
+              />
+            ))}
+          </div>
+        )}
+
+        {/* Minimal Action Toolbar */}
+        <div className="mt-3 flex items-center justify-between gap-2">
           <div className="flex items-center gap-1">
             <button
               type="button"
