@@ -17,8 +17,9 @@ OpenAid là nền tảng quản trị và điều phối chuỗi cung ứng cứ
 | **Framework** | Next.js 16 (App Router) | Tách biệt route shell `src/app/` và UI `src/view/` |
 | **Giao diện & Logic** | React 19, TypeScript 5 | Client Components tương tác cao, kiểm tra kiểu `strict` |
 | **Kết nối API & Bảo mật** | Axios (`axiosClient`), JWT Bearer | Tự động đính kèm Access Token, unwrap response envelope (`res.data.data`), hỗ trợ `AbortSignal`, tự xóa token khi gặp `401` |
-| **Trợ lý AI Chatbot** | `useChatbot`, `aiService`, `/chatbot` | Kết nối Gemini API qua Backend, đồng bộ lịch sử chat theo tài khoản User (PostgreSQL) & hỗ trợ khách (sessionStorage) |
-| **Styling & Hiệu ứng** | Tailwind CSS 4, Lenis, Leaflet | Bảng màu Forest Green (`#1F4D36`) & Amber (`#F28C1B`), cuộn mượt, chọn địa điểm hành chính & bản đồ Leaflet |
+| **Trợ lý AI Chatbot** | `useChatbot`, `aiService`, `/chatbot` | Giao diện phản hồi tối giản trực tiếp trên nền hội thoại, bộ render Markdown an toàn chống XSS, đồng bộ lịch sử chat theo User (PostgreSQL) & chế độ khách (`sessionStorage`) |
+| **Data Fetching & State Hooks** | `useOrganizerQuery`, `useAdminList`, `useResourceQuery` | Hook quản lý phân trang, lọc, trạng thái tải & đồng bộ dữ liệu cho Organizer và Admin workspace |
+| **Styling & Hiệu ứng** | Tailwind CSS 4, Lenis | Bảng màu Forest Green (`#1F4D36`) & Amber (`#F28C1B`), cuộn mượt |
 | **Hệ thống Icon** | Lucide React (`lucide-react`) | Bộ biểu tượng vector nhất quán |
 | **Đa ngôn ngữ (i18n)** | `LanguageProvider` (`vi` / `en`) | Hỗ trợ chuyển đổi Tiếng Việt & Tiếng Anh |
 | **Kiểm toán & Cân đối** | `verifyInventoryEquation` (`src/utils/`) | Xác minh phương trình bảo toàn kho vật tư (`NFR05`) trên giao diện |
@@ -41,11 +42,11 @@ TẦNG HỆ THỐNG (SystemRole)
                 └── Tình nguyện viên (/volunteer/apply/*, /my/activities)
 ```
 
-* **Quản Trị Viên (`ADMIN`)**: Duyệt hồ sơ thành lập tổ chức (`APPROVED` / `REJECTED` / `SUSPENDED`), quản lý khóa/mở khóa tài khoản user, thẩm định phê duyệt/từ chối chiến dịch (`PENDING_APPROVAL` → `PUBLISHED` / `REJECTED`), kiểm duyệt và xuất báo cáo toàn bộ chiến dịch, giám sát audit logs.
-* **Ban Tổ Chức (`ORGANIZER`)**: Quản lý hồ sơ tổ chức & thành viên; tạo/chỉnh sửa chiến dịch kèm ảnh bìa (`imageUrl`), gửi duyệt Admin (`DRAFT` → `PENDING_APPROVAL`), đóng/hủy chiến dịch; tiếp nhận hiện vật (`RECEIVED` / `REJECTED`); theo dõi sổ cái kho bãi (`NFR05`); đóng gói lô hàng (`DRAFT` → `READY` → đối soát `reconcile`); lập & điều phối chuyến xe (`SCHEDULED` → `PREPARING` → `IN_TRANSIT` → `COMPLETED`); duyệt đơn TNV & thẩm định ảnh bằng chứng công khai.
+* **Quản Trị Viên (`ADMIN`)**: Xem tổng quan sàn (`/admin/dashboard`), duyệt hồ sơ thành lập tổ chức (`APPROVED` / `REJECTED` / `SUSPENDED`), quản lý phân trang & khóa/mở khóa tài khoản user, kiểm duyệt và xuất báo cáo toàn bộ chiến dịch, giám sát audit logs.
+* **Ban Tổ Chức (`ORGANIZER`)**: Quản lý hồ sơ tổ chức & thành viên; tạo/phát động/đóng chiến dịch; tiếp nhận hiện vật (`RECEIVED` / `REJECTED`); theo dõi sổ cái kho bãi (`NFR05`); đóng gói lô hàng (`DRAFT` → `READY` → đối soát `reconcile`); lập & điều phối chuyến xe (`SCHEDULED` → `PREPARING` → `IN_TRANSIT` → `COMPLETED`) kèm bàn giao hàng loạt/nguyên tử; duyệt đơn TNV & thẩm định ảnh bằng chứng công khai.
 * **Người Dùng (`USER`)**: Khám phá chiến dịch, ứng tuyển TNV, cam kết quyên góp hiện vật kèm ảnh kiện hàng, nhận Tracking ID, hủy cam kết `PENDING`, xem lịch trình chuyến xe được phân công, Check-in thực địa và **đồng bộ lịch sử trò chuyện với OpenAid AI trên nhiều thiết bị**.
 * **Khách (Guest)**: Xem chiến dịch công khai, tra cứu mã `Tracking ID` và trò chuyện với OpenAid AI (lưu tạm theo phiên trình duyệt).
-* **Tài khoản demo (seed)**: Có thể đăng nhập tại `/login` với các tài khoản mẫu (`admin@openaid.demo`, `organizer@openaid.demo`, `user@openaid.demo`, mật khẩu `123456` theo `OpenAid_BE/prisma/seed.mjs`) hoặc đăng ký tài khoản mới tại `/register`.
+* **Tài khoản demo (seed)**: Đăng nhập tại `/login` với các tài khoản mẫu (`admin@openaid.demo`, `organizer@openaid.demo`, `user@openaid.demo`, mật khẩu `123456` theo `OpenAid_BE/prisma/seed.mjs`) hoặc đăng ký tài khoản mới tại `/register`.
 
 ---
 
@@ -63,7 +64,7 @@ Các route trong `src/app/` re-export giao diện từ `src/view/` (riêng `/cha
 | `/events/[id]` | `src/view/events/[id]/page.tsx` | Chi tiết chiến dịch: Tiến độ hiện vật, chỉ tiêu TNV, chuyến xe, minh bạch |
 | `/track` | `src/view/track/page.tsx` | Cổng tra cứu Mã Vận Đơn tập trung |
 | `/track/[trackingId]` | `src/view/track/[trackingId]/page.tsx` | Hành trình chi tiết công khai: Quyên góp, lô hàng, chuyến xe, điểm phát, ảnh thực địa |
-| `/chatbot` | `src/app/chatbot/page.tsx` | **Trợ lý AI OpenAid**: hỏi đáp chiến dịch, vị trí TNV, tra cứu `trackingId`, hiển thị thẻ chiến dịch kèm ảnh thật, quản lý & đồng bộ lịch sử hội thoại theo tài khoản |
+| `/chatbot` | `src/app/chatbot/page.tsx` | **Trợ lý AI OpenAid**: hỏi đáp chiến dịch, vị trí TNV, tra cứu `trackingId`, hiển thị Markdown chuẩn & thẻ chiến dịch kèm ảnh thật, quản lý & đồng bộ lịch sử hội thoại theo tài khoản |
 | `/login` | `src/view/(auth)/login/page.tsx` | Đăng nhập JWT & đăng nhập demo |
 | `/register` | `src/view/(auth)/register/page.tsx` | Đăng ký tài khoản kèm OTP email & đăng ký tổ chức |
 | `/forgot-password` | `src/view/(auth)/forgot-password/page.tsx` | Khôi phục mật khẩu qua OTP email (3 bước) |
@@ -82,22 +83,22 @@ Các route trong `src/app/` re-export giao diện từ `src/view/` (riêng `/cha
 | :--- | :--- | :--- |
 | `/organizer/dashboard` | `src/view/organizer/dashboard/page.tsx` | Trung tâm điều hành, Action Center, tiến độ nhu yếu phẩm & xuất báo cáo |
 | `/organizer/organization` | `src/view/organizer/organization/page.tsx` | Quản lý hồ sơ tổ chức & danh sách thành viên |
-| `/organizer/events` | `src/view/organizer/events/page.tsx` | Tạo mới (chọn địa điểm, tải ảnh bìa `imageUrl`, gửi duyệt Admin) & quản lý danh sách chiến dịch theo trạng thái và danh mục (`category`) |
-| `/organizer/events/[id]` | `src/view/organizer/events/[id]/page.tsx` | Quản lý chi tiết chiến dịch: duyệt TNV, xem quyên góp, chỉnh sửa thông tin & ảnh bìa (`imageUrl`), quản lý nhu cầu |
+| `/organizer/events` | `src/view/organizer/events/page.tsx` | Tạo mới & quản lý danh sách chiến dịch theo danh mục (`category`) |
+| `/organizer/events/[id]` | `src/view/organizer/events/[id]/page.tsx` | Workspace quản lý chi tiết chiến dịch: duyệt TNV, xem quyên góp, chỉnh sửa nhu cầu/điểm phát |
 | `/organizer/donations` | `src/view/organizer/donations/page.tsx` | Tiếp nhận hiện vật vào kho (`RECEIVED`) hoặc từ chối (`REJECTED`) |
 | `/organizer/inventory` | `src/view/organizer/inventory/page.tsx` | Sổ cái kho bãi & kiểm tra phương trình bảo toàn `NFR05` |
 | `/organizer/batches` | `src/view/organizer/batches/page.tsx` | Đóng gói lô hàng (`Batch`), chuyển `READY` và đối soát sau chuyến đi |
-| `/organizer/trips` | `src/view/organizer/trips/page.tsx` | Lập chuyến xe, phân công Trưởng đoàn & TNV, bàn giao **Atomic** kèm ảnh minh chứng |
+| `/organizer/trips` | `src/view/organizer/trips/page.tsx` | Lập chuyến xe, phân công Trưởng đoàn & TNV, bàn giao **Atomic / Bulk** kèm ảnh minh chứng |
 | `/organizer/volunteers` | `src/view/organizer/volunteers/page.tsx` | Duyệt/từ chối đơn ứng tuyển TNV & theo dõi điểm danh |
 | `/organizer/transparency` | `src/view/organizer/transparency/page.tsx` | Kiểm duyệt ảnh bằng chứng công khai & xem nhật ký minh bạch sự kiện |
 
 ### 4. Khu Vực Quản Trị Hệ Thống — Admin (4 routes)
 | Đường dẫn | Nguồn Giao Diện | Chức năng chính |
 | :--- | :--- | :--- |
-| `/admin/dashboard` | `src/view/admin/dashboard/page.tsx` | Thống kê toàn sàn, duyệt nhanh tổ chức & Live Audit Trail |
-| `/admin/organizations` | `src/view/admin/organizations/page.tsx` | Thẩm định hồ sơ tổ chức (`PENDING` → `APPROVED` / `REJECTED` / `SUSPENDED`) |
-| `/admin/users` | `src/view/admin/users/page.tsx` | Danh sách người dùng, tổ chức trực thuộc, khóa/mở khóa tài khoản |
-| `/admin/events` | `src/view/admin/events/page.tsx` | Thẩm định phê duyệt/từ chối chiến dịch (`PENDING_APPROVAL`), giám sát, kiểm duyệt & xuất báo cáo (CSV/Excel/PDF) |
+| `/admin/dashboard` | `src/view/admin/dashboard/page.tsx` | Thống kê toàn sàn (`/api/admin/summary`), duyệt nhanh tổ chức & Live Audit Trail |
+| `/admin/organizations` | `src/view/admin/organizations/page.tsx` | Thẩm định hồ sơ tổ chức (`PENDING` → `APPROVED` / `REJECTED` / `SUSPENDED`) có lọc & phân trang |
+| `/admin/users` | `src/view/admin/users/page.tsx` | Quản lý người dùng có phân trang/lọc (`useAdminList`), tổ chức trực thuộc, khóa/mở khóa tài khoản |
+| `/admin/events` | `src/view/admin/events/page.tsx` | Giám sát, kiểm duyệt & xuất báo cáo toàn bộ chiến dịch (CSV/Excel/PDF) |
 
 ---
 
@@ -167,20 +168,21 @@ OpenAid_FE/
 │   │   ├── animation/             # SmoothScroll (Lenis)
 │   │   ├── auth/                  # RoleGuard
 │   │   ├── chatbot/               # ChatLayout, ChatSidebar, ChatHeader, ChatWelcome, ChatMessageList,
-│   │   │                          # ChatMessage, CampaignRecommendationCard, ChatComposer,
+│   │   │                          # ChatMessage (safe Markdown), CampaignRecommendationCard, ChatComposer,
 │   │   │                          # ChatTypingIndicator, FloatingChatButton, SuggestedPromptCard, OpenAidAIIcon
 │   │   ├── layout/                # AppShell (gắn FloatingChatButton toàn trang)
 │   │   ├── sections/              # Header, Footer, Hero, FeaturedEvents, StatsBar...
-│   │   └── ui/                    # AddressSelector, Badge, Button, ConfirmModal, DatePicker, FilterSelect, ProgressBar, StatusBadge, ToastProvider
+│   │   └── ui/                    # Badge, Button, ConfirmModal, ProgressBar, StatusBadge, ToastProvider
 │   ├── constants/                 # Hằng số giao diện, style badges & gợi ý prompt chatbot
-│   ├── hooks/                     # useAuth, useChatbot, useFloatingChatButton, useTranslation
+│   ├── hooks/                     # useAuth, useChatbot, useFloatingChatButton, useOrganizerQuery,
+│   │                              # useAdminList, useResourceQuery, useTranslation
 │   ├── i18n/                      # Từ điển đa ngôn ngữ (vi.ts, types.ts)
 │   ├── lib/
 │   │   ├── api/                   # axiosClient, tokenStorage
 │   │   └── constants/             # Hằng số khu vực, bộ lọc, support categories
 │   ├── providers/                 # LanguageProvider
 │   ├── services/                  # Tầng gọi REST API (admin, ai, auth, batch, dashboard, donation,
-│   │                              # event, inventory, location, organization, transparency, trip, upload, volunteer)
+│   │                              # event, inventory, organization, transparency, trip, upload, volunteer)
 │   ├── styles/                    # globals.css & CSS Modules
 │   ├── types/                     # TypeScript Models & Interfaces (index.ts, chatbot.ts)
 │   └── utils/                     # Formatters, calculatePercentage, verifyInventoryEquation
@@ -194,23 +196,15 @@ OpenAid_FE/
 
 ## Các Cập Nhật Gần Đây
 
-### v2.3 — Ảnh Bìa Chiến Dịch (`imageUrl`) & Quy Trình Phê Duyệt Chiến Dịch
+### v2.3 — Tái Thiết Kế Giao Diện Phản Hồi AI, Admin & Organizer Workspace
 | Phân loại | Thay đổi |
 | --- | --- |
-| **Ảnh bìa chiến dịch (`imageUrl`)** | Đồng bộ trường `imageUrl?: string \| null` từ `types/index.ts`, `eventService` đến toàn bộ UI. Form tạo (`/organizer/events`) và form chỉnh sửa (`/organizer/events/[id]`) đều hỗ trợ nhập URL hoặc tải ảnh trực tiếp (`uploadService`) kèm xem trước; các trang hiển thị (`Hero`, `FeaturedEvents`, `/events`, `/events/[id]`) ưu tiên hiển thị `event.imageUrl` trước khi fallback sang ảnh mặc định. |
-| **Phê duyệt chiến dịch (Admin Approval)** | Hỗ trợ vòng đời `DRAFT` → `PENDING_APPROVAL` → `PUBLISHED` / `REJECTED`. Ban tổ chức gửi duyệt / gửi duyệt lại và bị khóa thao tác điều phối khi đang chờ duyệt; Admin có modal xem hồ sơ chi tiết chiến dịch để chấp thuận hoặc từ chối kèm lý do tại `/admin/events`. |
-| **Chọn địa điểm & UI Form** | Tích hợp `AddressSelector` (địa giới hành chính + bản đồ Leaflet), `DatePicker` và `FilterSelect` chuẩn hóa cho form tạo/lọc chiến dịch. |
+| **AI Response UI Redesign** | Gỡ khung trắng nặng bọc toàn bộ câu trả lời AI — hiển thị chữ trực tiếp trên nền hội thoại (`#F8FBF8`, bề rộng tối đa `820px`), tỷ lệ typography thoáng (`15–15.5px`, `leading-[1.7]`, heading `18–19px` semibold), tinh gọn `CampaignRecommendationCard` với thumbnail `112px`. |
+| **Safe Markdown Renderer** | Hỗ trợ đầy đủ Headings (`#`–`####`), Bold/Italic, Ordered/Unordered & Nested lists (đánh số tăng dần chuẩn), Tables responsive cuộn ngang, Inline code, Code blocks (kèm nút Sao chép), Horizontal dividers (`---`) và lọc URL chống XSS (không `dangerouslySetInnerHTML`). |
+| **Admin & Organizer Query Hooks** | Bổ sung `useAdminList`, `useOrganizerQuery`, `useResourceQuery` kết nối các API phân trang và workspace tối ưu của Backend cho `/admin/*` và `/organizer/*`. |
 
 ### v2.2 — Tích Hợp Trợ Lý AI OpenAid (`/chatbot`)
 | Phân loại | Thay đổi |
 | --- | --- |
-| **Giao diện Chatbot hoàn chỉnh** | Trang `/chatbot` với sidebar quản lý hội thoại (tìm kiếm, phân nhóm thời gian, đổi tên, xóa), màn hình chào mừng kèm gợi ý câu hỏi nhanh, nút dừng phản hồi (`AbortSignal`), tạo lại câu trả lời, đánh giá like/dislike và nút `FloatingChatButton` kéo thả toàn trang. |
-| **Đồng bộ lịch sử theo tài khoản** | Hook `useChatbot` kết nối `useAuth` & `aiService`: tự động tải và đồng bộ lịch sử chat từ PostgreSQL khi đã đăng nhập, đồng thời vẫn cho phép khách chưa đăng nhập chat qua `/api/ai/chat` (lưu tạm `sessionStorage`). |
-| **Hiển thị khối chiến dịch & ảnh thật** | Mỗi chiến dịch trong phản hồi AI được tách thành khối riêng biệt, tiêu đề to đậm, đánh số thứ tự chuẩn (`1`, `2`, `3`...) và hiển thị thẻ chiến dịch ngang (`CampaignRecommendationCard`) kèm ảnh thật từ API, số slot TNV còn trống và nút **Đăng ký / Quyên góp / Xem chi tiết** trực tiếp. |
-
-### v2.1 — Atomic Distribution, Category & OTP
-| Phân loại | Thay đổi |
-| --- | --- |
-| **Atomic Trip Distribution** | Tích hợp `POST /trips/:id/distribute-with-evidence` ghi nhận phân phối + upload ảnh minh chứng trong 1 transaction. |
-| **Category & Areas Catalog** | Hệ thống 6 category chuẩn đồng bộ FE/BE/i18n và load danh sách khu vực động từ `/events/catalogs/areas`. |
-| **Auth & Pages** | Hoàn thiện `/forgot-password` (3 bước OTP), `/my/activities`, `/my/donations`, `/admin/users`, `/profile`. |
+| **Giao diện Chatbot & Đồng bộ lịch sử** | Trang `/chatbot` hoàn chỉnh + nút `FloatingChatButton` kéo thả toàn trang; `useChatbot` đồng bộ lịch sử theo tài khoản User (PostgreSQL) và lưu tạm `sessionStorage` cho khách; hỗ trợ Stop (`AbortSignal`), Regenerate, Like/Dislike, đổi tên & xóa hội thoại. |
+| **Thẻ chiến dịch kèm ảnh thật** | Hiển thị `CampaignRecommendationCard` kèm ảnh thật từ API, số slot TNV còn trống và link Đăng ký / Quyên góp / Chi tiết trực tiếp. |
