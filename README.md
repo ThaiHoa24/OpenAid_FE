@@ -46,7 +46,27 @@ TẦNG HỆ THỐNG (SystemRole)
 * **Ban Tổ Chức (`ORGANIZER`)**: Quản lý hồ sơ tổ chức & thành viên; tạo/phát động/đóng chiến dịch; tiếp nhận hiện vật (`RECEIVED` / `REJECTED`); theo dõi sổ cái kho bãi (`NFR05`); đóng gói lô hàng (`DRAFT` → `READY` → đối soát `reconcile`); lập & điều phối chuyến xe (`SCHEDULED` → `PREPARING` → `IN_TRANSIT` → `COMPLETED`) kèm bàn giao hàng loạt/nguyên tử; duyệt đơn TNV & thẩm định ảnh bằng chứng công khai.
 * **Người Dùng (`USER`)**: Khám phá chiến dịch, ứng tuyển TNV, cam kết quyên góp hiện vật kèm ảnh kiện hàng, nhận Tracking ID, hủy cam kết `PENDING`, xem lịch trình chuyến xe được phân công, Check-in thực địa và **đồng bộ lịch sử trò chuyện với OpenAid AI trên nhiều thiết bị**.
 * **Khách (Guest)**: Xem chiến dịch công khai, tra cứu mã `Tracking ID` và trò chuyện với OpenAid AI (lưu tạm theo phiên trình duyệt).
-* **Tài khoản demo (seed)**: Đăng nhập tại `/login` với các tài khoản mẫu (`admin@openaid.demo`, `organizer@openaid.demo`, `user@openaid.demo`, mật khẩu `123456` theo `OpenAid_BE/prisma/seed.mjs`) hoặc đăng ký tài khoản mới tại `/register`.
+
+---
+
+## Tài khoản demo cho nhóm kiểm thử
+
+Mở `/login` trên bản OpenAid kết nối với cơ sở dữ liệu demo Aiven. Chọn tài khoản theo chức năng cần thử. Sau khi đăng nhập bằng tài khoản Organizer, mở `/organizer/dashboard`.
+
+| Vai trò | Email đăng nhập | Mật khẩu | Tổ chức hoặc chức năng kiểm thử |
+| --- | --- | --- | --- |
+| Admin | `admin@openaid.demo` | `123456` | Duyệt hồ sơ tại `/admin/organizations` và chiến dịch tại `/admin/events` |
+| Organizer | `organizer@openaid.demo` | `123456` | Hội Cứu Trợ & Bác Ái OpenAid Đà Nẵng · Đã duyệt |
+| Organizer | `defense.01@openaid.example.invalid` | `123456` | Bếp ấm ven sông · Đã duyệt |
+| Organizer | `defense.02@openaid.example.invalid` | `123456` | Cầu nối tri thức · Đã duyệt |
+| Organizer | `defense.03@openaid.example.invalid` | `123456` | Nhóm Đồng hành vùng núi · Đã duyệt |
+| Organizer | `defense.04@openaid.example.invalid` | `123456` | Mái nhà sau bão · Chờ duyệt |
+| User | `user@openaid.demo` | `123456` | Xem lịch sử quyên góp tại `/my/donations` và thử vai trò trưởng đoàn |
+| Volunteer B | `volunteer.b@openaid.demo` | `123456` | Xem trạng thái đăng ký tình nguyện tại `/my/activities` |
+
+Bảng ghi trạng thái tổ chức lúc tạo dữ liệu. Nếu nhóm đã duyệt **Mái nhà sau bão**, trạng thái trên hệ thống sẽ thay đổi. Bốn tài khoản `defense.*` đã được cấp mật khẩu trên Aiven sau khi nạp dữ liệu demo. Chạy riêng `prisma/seed.mjs` của backend sẽ không tạo bốn tài khoản này.
+
+> **Chỉ dùng cho môi trường demo.** Bất kỳ ai đọc được README đều biết mật khẩu, kể cả mật khẩu Admin. Hãy đổi mật khẩu hoặc vô hiệu hóa các tài khoản này trước khi mở hệ thống cho người dùng thật.
 
 ---
 
