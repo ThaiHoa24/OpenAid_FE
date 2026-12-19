@@ -1,6 +1,7 @@
 import axios, { AxiosError, InternalAxiosRequestConfig } from "axios";
 import { STORAGE_KEYS } from "@/constants";
 import { clearChatbotCache } from "@/lib/chatbotCache";
+import { createReadAdapter } from "./readAdapter";
 import { tokenStorage } from "./tokenStorage";
 
 export const API_BASE_URL =
@@ -9,17 +10,23 @@ export const API_BASE_URL =
 export const apiClient = axios.create({
   baseURL: API_BASE_URL,
   timeout: 45000,
-  headers: {
-    "Content-Type": "application/json",
-  },
 });
+
+if (typeof window !== "undefined") {
+  apiClient.defaults.adapter = createReadAdapter(axios.getAdapter(apiClient.defaults.adapter!));
+}
 
 // Request Interceptor: Attach JWT Bearer token
 apiClient.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
-    const token = tokenStorage.get();
-    if (token && !config.headers.has("Authorization")) {
-      config.headers.Authorization = `Bearer ${token}`;
+    // These public routes never consult the current user. A simple GET avoids
+    // both the cross-origin preflight and the optional JWT lookup.
+    const path = config.url ?? "";
+    const anonymous = config.method === "get" &&
+      (/^\/events(?:$|\/)/.test(path) || path.startsWith("/transparency/track/"));
+    if (!anonymous && !config.headers.has("Authorization")) {
+      const token = tokenStorage.get();
+      if (token) config.headers.Authorization = `Bearer ${token}`;
     }
     return config;
   },

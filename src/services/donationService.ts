@@ -1,5 +1,5 @@
 import apiClient from "@/lib/api/axiosClient";
-import { eventService } from "./eventService";
+import { organizationRows } from "@/lib/api/organizationRows";
 import type {
   Donation,
   DonationBatch,
@@ -100,8 +100,8 @@ export const donationService = {
   /**
    * Lấy lịch sử quyên góp của bản thân từ BE
    */
-  async getByUser(userId: string): Promise<EnrichedDonation[]> {
-    const res = await apiClient.get<any, any>("/donations/my");
+  async getByUser(userId: string, signal?: AbortSignal): Promise<EnrichedDonation[]> {
+    const res = await apiClient.get<any, any>("/donations/my", { signal });
     const items = Array.isArray(res) ? res : res?.items || [];
     return items.map(mapBeDonationToEnriched);
   },
@@ -123,16 +123,7 @@ export const donationService = {
       return this.getByEvent(eventId);
     }
     if (organizationId) {
-      const events = await eventService.getAll({ organizationId, includeDrafts: true });
-      if (events.length === 0) return [];
-      const results = await Promise.all(
-        events.map((e) =>
-          this.getByEvent(e.id)
-            .then((list) => list.map((d) => (d.event ? d : { ...d, event: e })))
-            .catch(() => [])
-        )
-      );
-      return results.flat();
+      return organizationRows(organizationId, "donations", mapBeDonationToEnriched);
     }
     return [];
   },

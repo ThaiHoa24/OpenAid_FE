@@ -194,6 +194,8 @@ export default function OrganizerTransparencyPage() {
                       className="relative aspect-video bg-slate-100 cursor-pointer overflow-hidden group"
                     >
                       <img
+                        loading="lazy"
+                        decoding="async"
                         src={ev.imageUrl}
                         alt={ev.caption}
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"

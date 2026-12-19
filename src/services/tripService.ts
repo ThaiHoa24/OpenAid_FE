@@ -1,5 +1,5 @@
 import apiClient from "@/lib/api/axiosClient";
-import { eventService } from "./eventService";
+import { organizationRows } from "@/lib/api/organizationRows";
 import type {
   DistributionPoint,
   DistributionPointStatus,
@@ -230,33 +230,30 @@ export function mapBeTripToEnriched(t: any): EnrichedTrip {
 }
 
 export const tripService = {
+  async getByEvent(eventId: string, signal?: AbortSignal, publicOnly = false): Promise<EnrichedTrip[]> {
+    const res = await apiClient.get<any, any>(`/trips/event/${eventId}`, {
+      signal,
+      headers: publicOnly ? { Authorization: false } : undefined,
+    });
+    const items = Array.isArray(res) ? res : res?.items || [];
+    return items.map(mapBeTripToEnriched);
+  },
+
   async getByOrganization(
     organizationId?: string,
     eventId?: string,
     preloadedEvents?: Event[]
   ): Promise<EnrichedTrip[]> {
     if (eventId && eventId !== "ALL") {
-      const res = await apiClient.get<any, any>(`/trips/event/${eventId}`);
-      const items = Array.isArray(res) ? res : res?.items || [];
-      return items.map(mapBeTripToEnriched);
+      return this.getByEvent(eventId);
     }
     if (organizationId) {
-      const events =
-        preloadedEvents ??
-        (await eventService.getAll({ organizationId, includeDrafts: true }));
-      if (events.length === 0) return [];
-      const results = await Promise.all(
-        events.map((e) =>
-          apiClient
-            .get<any, any>(`/trips/event/${e.id}`)
-            .then((res) => {
-              const items = Array.isArray(res) ? res : res?.items || [];
-              return items.map((t: any) => (t.event ? t : { ...t, event: e }));
-            })
-            .catch(() => [])
-        )
-      );
-      return results.flat().map(mapBeTripToEnriched);
+      if (!preloadedEvents) return organizationRows(organizationId, "trips", mapBeTripToEnriched);
+      if (!preloadedEvents.length) return [];
+      const byId = new Map(preloadedEvents.map((event) => [event.id, event]));
+      const rows = await organizationRows(organizationId, "trips", mapBeTripToEnriched);
+      return rows.filter((row) => byId.has(row.eventId))
+        .map((row) => ({ ...row, event: byId.get(row.eventId) }));
     }
     return [];
   },

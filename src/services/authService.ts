@@ -4,6 +4,14 @@ import apiClient from "@/lib/api/axiosClient";
 import { tokenStorage } from "@/lib/api/tokenStorage";
 import { clearChatbotCache } from "@/lib/chatbotCache";
 
+interface ApiMembership {
+  organizationId: string;
+  organizationName: string;
+  organizationCode: string;
+  organizationStatus: Organization["status"];
+  role: OrganizationRole;
+}
+
 export interface UserMembershipDetail {
   membership: OrganizationMember;
   organization: Organization;
@@ -144,7 +152,10 @@ export const authService = {
     // Fetch user memberships from BE
     let memberships: UserMembershipDetail[] = [];
     try {
-      const beMemberships = await apiClient.get<any, any[]>("/users/memberships");
+      // Older API deployments still need the follow-up request.
+      const beMemberships: ApiMembership[] = Array.isArray(response.memberships)
+        ? response.memberships
+        : await apiClient.get<unknown, ApiMembership[]>("/users/memberships");
       if (Array.isArray(beMemberships)) {
         memberships = beMemberships.map((bm) => ({
           membership: {

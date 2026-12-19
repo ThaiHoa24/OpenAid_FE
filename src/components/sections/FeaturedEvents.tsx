@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { eventService } from "@/services/eventService";
 import {
   ArrowRight,
   ChevronLeft,
@@ -81,6 +82,8 @@ function CampaignCard({ evt }: { evt: HomeCampaign }) {
       <div className="p-5 sm:p-6 pt-0">
         <Link
           href={`/events/${evt.id}`}
+          onPointerDown={() => { void eventService.getById(evt.id).catch(() => {}); }}
+          onFocus={() => { void eventService.getById(evt.id).catch(() => {}); }}
           draggable={false}
           className="inline-flex items-center justify-center gap-2 w-full py-2.5 px-4 rounded-xl bg-[#EDF8EF] hover:bg-[#1F4D36] text-[#1F4D36] hover:text-white font-bold text-xs border border-[#1F4D36]/20 hover:border-[#1F4D36] transition-all group/btn"
         >

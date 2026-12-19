@@ -1,3 +1,4 @@
+import { organizationEndpoint as endpoint } from "@/lib/api/organizationRows";
 import apiClient from "@/lib/api/axiosClient";
 import type { OrganizerEventOption } from "@/lib/api/organizerEventOptionsCache";
 import type { BatchStatus, TransparencyLog, TripStatus } from "@/types";
@@ -67,10 +68,6 @@ interface TripCardRow {
   volunteers: { application: { user: { fullName: string } } }[];
   points: { id: string }[];
   _count: { volunteers: number; points: number; batches: number };
-}
-
-function endpoint(organizationId: string, resource: string) {
-  return `/dashboard/organizations/${organizationId}/${resource}`;
 }
 
 function eventEndpoint(eventId: string, resource: string) {

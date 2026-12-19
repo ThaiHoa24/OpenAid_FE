@@ -305,6 +305,8 @@ export default function EventsDiscoveryPage({
                   <Link
                     key={evt.id}
                     href={`/events/${evt.id}`}
+                    onPointerDown={() => { void eventService.getById(evt.id).catch(() => {}); }}
+                    onFocus={() => { void eventService.getById(evt.id).catch(() => {}); }}
                     className="group relative rounded-3xl overflow-hidden aspect-[3/4] bg-[#1F4D36] shadow-md hover:shadow-xl transition-all duration-300 flex flex-col justify-between p-5 cursor-pointer border border-[#E5E7E0]/40"
                   >
                     {/* Full cover image */}

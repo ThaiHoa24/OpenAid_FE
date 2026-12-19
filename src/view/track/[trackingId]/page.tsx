@@ -44,6 +44,7 @@ export default function TrackingDetailPage({
 
   useEffect(() => {
     let isMounted = true;
+    const controller = new AbortController();
     setLoading(true);
     setErrorMessage(null);
     setData(null);
@@ -51,7 +52,7 @@ export default function TrackingDetailPage({
     setRetryInputError(null);
 
     transparencyService
-      .trackByTrackingId(trackingId)
+      .trackByTrackingId(trackingId, controller.signal)
       .then((res) => {
         if (!isMounted) return;
         setData(res);
@@ -78,6 +79,7 @@ export default function TrackingDetailPage({
 
     return () => {
       isMounted = false;
+      controller.abort();
     };
   }, [trackingId]);
 
@@ -329,6 +331,8 @@ export default function TrackingDetailPage({
                   >
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
+                      loading="lazy"
+                      decoding="async"
                       src={ev.imageUrl}
                       alt={ev.caption}
                       className="w-full h-full object-cover group-hover:scale-105 transition duration-300"

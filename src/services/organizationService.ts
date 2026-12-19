@@ -27,8 +27,8 @@ export const organizationService = {
   /**
    * Lấy thông tin chi tiết một tổ chức kèm danh sách thành viên (GET /api/organizations/:id)
    */
-  async getById(id: string): Promise<DetailedOrganization> {
-    const res = await apiClient.get<any, any>(`/organizations/${id}`);
+  async getById(id: string, signal?: AbortSignal): Promise<DetailedOrganization> {
+    const res = await apiClient.get<any, any>(`/organizations/${id}`, { signal });
     const members: OrganizationMemberDetail[] = Array.isArray(res.members)
       ? res.members.map((m: any) => ({
           userId: m.userId,

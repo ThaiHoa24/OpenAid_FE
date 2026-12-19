@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState, use } from "react";
+import React, { useCallback, useEffect, useState, use } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -32,10 +32,9 @@ import {
   donationService,
   transparencyService,
   tripService,
-  type EnrichedEvent,
 } from "@/services";
 import { DEFAULT_EVENT_IMAGE } from "@/services/eventService";
-import type { EnrichedTrip } from "@/services/tripService";
+import { useResourceQuery } from "@/hooks/useResourceQuery";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/components/ui/ToastProvider";
 import { useTranslation } from "@/hooks/useTranslation";
@@ -45,7 +44,7 @@ import {
   formatQuantity,
   calculatePercentage,
 } from "@/utils";
-import type { DonationNeed, TransparencyLog, VolunteerRole } from "@/types";
+import type { DonationNeed, VolunteerRole } from "@/types";
 
 export default function EventDetailPage({
   params,
@@ -56,7 +55,7 @@ export default function EventDetailPage({
   const eventId = resolvedParams.id;
 
   const router = useRouter();
-  const { user, isOrganizer, isAdmin, activeOrganization } = useAuth();
+  const { user, isOrganizer, isAdmin, activeOrganization, isLoading: checkingSession } = useAuth();
   const { showToast } = useToast();
   const { t, formatDate, formatDateTime } = useTranslation();
 
@@ -66,11 +65,30 @@ export default function EventDetailPage({
   else if (isOrganizer) userRole = "organizer";
   else if (user) userRole = "user";
 
-  const [event, setEvent] = useState<EnrichedEvent | null>(null);
-  const [logs, setLogs] = useState<TransparencyLog[]>([]);
-  const [trips, setTrips] = useState<EnrichedTrip[]>([]);
-  const [myApplication, setMyApplication] = useState<any | null>(null);
-  const [loading, setLoading] = useState(true);
+  // Show the campaign as soon as it resolves. The other tabs load independently.
+  const campaign = useResourceQuery(eventId, useCallback(
+    (signal: AbortSignal) => eventService.getById(eventId, signal), [eventId],
+  ));
+  const { data: event, isLoading: loading } = campaign;
+  const scope = checkingSession ? null : `${eventId}:${user?.id ?? "guest"}`;
+  const timeline = useResourceQuery(scope, useCallback(
+    (signal: AbortSignal) => transparencyService.getLogs({ eventId }, signal, !isAdmin),
+    [eventId, isAdmin],
+  ));
+  const transport = useResourceQuery(scope, useCallback(
+    (signal: AbortSignal) => tripService.getByEvent(eventId, signal, !isAdmin && !isOrganizer),
+    [eventId, isAdmin, isOrganizer],
+  ));
+  const logs = timeline.data ?? [];
+  const trips = transport.data ?? [];
+  const applicantId = !isOrganizer && !isAdmin ? user?.id : undefined;
+  const application = useResourceQuery(applicantId ? scope : null, useCallback(
+    async (signal: AbortSignal) => {
+      const rows = await volunteerService.getByUser(applicantId!, eventId, signal);
+      return rows.find((row) => row.eventId === eventId) ?? null;
+    }, [applicantId, eventId],
+  ));
+  const myApplication = application.data;
   const [activeTab, setActiveTab] = useState<"overview" | "volunteer" | "donations" | "transparency" | "trips">("overview");
 
   // Volunteer Modal State
@@ -87,65 +105,6 @@ export default function EventDetailPage({
   const [donationPhotoUrl, setDonationPhotoUrl] = useState("");
   const [submittingDonation, setSubmittingDonation] = useState(false);
   const [createdTrackingId, setCreatedTrackingId] = useState<string | null>(null);
-
-  useEffect(() => {
-    let isMounted = true;
-    setLoading(true);
-
-    Promise.all([
-      eventService.getById(eventId),
-      transparencyService.getLogs({ eventId }).catch(() => []),
-      tripService.getByOrganization(undefined, eventId).catch(() => []),
-    ])
-      .then(([evt, eventLogs, eventTrips]) => {
-        if (isMounted) {
-          setEvent(evt);
-          setLogs(eventLogs || []);
-          setTrips(eventTrips || []);
-        }
-      })
-      .catch((err) => {
-        console.error("Lỗi khi tải thông tin chiến dịch:", err);
-      })
-      .finally(() => {
-        if (isMounted) {
-          setLoading(false);
-        }
-      });
-
-    return () => {
-      isMounted = false;
-    };
-  }, [eventId]);
-
-  useEffect(() => {
-    let isMounted = true;
-
-    if (!user?.id || isOrganizer || isAdmin) {
-      setMyApplication(null);
-      return;
-    }
-
-    volunteerService
-      .getByUser(user.id)
-      .then((myApps) => {
-        if (isMounted) {
-          const found = Array.isArray(myApps)
-            ? myApps.find((a) => a.eventId === eventId)
-            : null;
-          setMyApplication(found || null);
-        }
-      })
-      .catch(() => {
-        if (isMounted) {
-          setMyApplication(null);
-        }
-      });
-
-    return () => {
-      isMounted = false;
-    };
-  }, [eventId, user?.id, isOrganizer, isAdmin]);
 
   // Close donation modal on Escape key
   useEffect(() => {
@@ -193,7 +152,7 @@ export default function EventDetailPage({
         },
         user
       );
-      setMyApplication(created);
+      application.updateData(() => created);
       setVolunteerModalOpen(false);
       showToast(
         `${t("common.success")}: ${selectedRole.name}`,
@@ -253,9 +212,7 @@ export default function EventDetailPage({
         user
       );
       setCreatedTrackingId(don.trackingId);
-      eventService.getById(event.id).then((refreshed) => {
-        if (refreshed) setEvent(refreshed);
-      }).catch(() => {});
+      campaign.refresh();
       showToast(
         `${t("eventDetail.donateSuccessTitle")}: ${don.trackingId}`,
         "success",
@@ -274,6 +231,15 @@ export default function EventDetailPage({
         <div className="h-64 rounded-3xl bg-slate-200" />
         <div className="h-8 w-1/3 bg-slate-200 rounded-lg" />
         <div className="h-32 bg-slate-200 rounded-2xl" />
+      </div>
+    );
+  }
+
+  if (!event && campaign.error) {
+    return (
+      <div role="alert" className="mx-auto py-20 text-center">
+        <p>Không thể tải chiến dịch.</p>
+        <button type="button" className="mt-3 font-bold text-teal-700" onClick={campaign.refresh}>Thử lại</button>
       </div>
     );
   }
@@ -322,6 +288,7 @@ export default function EventDetailPage({
         <div className="h-72 sm:h-80 w-full relative">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
+            fetchPriority="high"
             src={event.imageUrl || DEFAULT_EVENT_IMAGE}
             alt={event.title}
             onError={(e) => {
@@ -510,7 +477,7 @@ export default function EventDetailPage({
           }`}
         >
           <Clock className="w-4 h-4" />
-          <span>{t("eventDetail.tabs.transparency")} ({logs.length})</span>
+          <span>{t("eventDetail.tabs.transparency")} ({timeline.isLoading ? "…" : timeline.error ? "–" : logs.length})</span>
         </button>
         <button
           type="button"
@@ -522,7 +489,7 @@ export default function EventDetailPage({
           }`}
         >
           <Truck className="w-4 h-4" />
-          <span>Chuyến Xe Cứu Trợ ({trips.length})</span>
+          <span>Chuyến Xe Cứu Trợ ({transport.isLoading ? "…" : transport.error ? "–" : trips.length})</span>
         </button>
       </div>
 
@@ -835,6 +802,10 @@ export default function EventDetailPage({
                       <span className="px-3 py-1.5 rounded-xl bg-purple-50 text-purple-700 border border-purple-200 text-xs font-semibold">
                         Chế độ kiểm toán
                       </span>
+                    ) : application.isLoading || checkingSession ? (
+                      <span role="status" className="text-xs text-slate-500">Đang kiểm tra đơn…</span>
+                    ) : application.error ? (
+                      <button type="button" onClick={application.refresh} className="text-xs text-teal-700">Tải lại trạng thái đơn</button>
                     ) : myApplication ? (
                       <Link
                         href="/my/activities"
@@ -970,7 +941,11 @@ export default function EventDetailPage({
             </p>
           </div>
 
-          {logs.length === 0 ? (
+          {timeline.isLoading ? (
+            <p role="status">Đang tải nhật ký…</p>
+          ) : timeline.error ? (
+            <button type="button" onClick={timeline.refresh}>Tải lại nhật ký</button>
+          ) : logs.length === 0 ? (
             <div className="p-8 text-center text-slate-500 text-sm">
               {t("eventDetail.noLogsYet")}
             </div>
@@ -1020,7 +995,11 @@ export default function EventDetailPage({
             )}
           </div>
 
-          {trips.length === 0 ? (
+          {transport.isLoading ? (
+            <p role="status">Đang tải chuyến xe…</p>
+          ) : transport.error ? (
+            <button type="button" onClick={transport.refresh}>Tải lại chuyến xe</button>
+          ) : trips.length === 0 ? (
             <div className="p-12 text-center rounded-2xl border border-dashed border-slate-200 space-y-3">
               <Truck className="w-10 h-10 text-slate-300 mx-auto" />
               <h3 className="text-sm font-bold text-slate-800">

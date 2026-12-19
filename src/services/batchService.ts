@@ -1,5 +1,5 @@
 import apiClient from "@/lib/api/axiosClient";
-import { eventService } from "./eventService";
+import { organizationRows } from "@/lib/api/organizationRows";
 import type {
   BatchStatus,
   DistributionTrip,
@@ -101,18 +101,12 @@ export const batchService = {
       return this.getByEvent(eventId);
     }
     if (organizationId) {
-      const events =
-        preloadedEvents ??
-        (await eventService.getAll({ organizationId, includeDrafts: true }));
-      if (events.length === 0) return [];
-      const results = await Promise.all(
-        events.map((e) =>
-          this.getByEvent(e.id)
-            .then((list) => list.map((b) => (b.event ? b : { ...b, event: e })))
-            .catch(() => [])
-        )
-      );
-      return results.flat();
+      if (!preloadedEvents) return organizationRows(organizationId, "batches", mapBeBatchToEnriched);
+      if (!preloadedEvents.length) return [];
+      const byId = new Map(preloadedEvents.map((event) => [event.id, event]));
+      const rows = await organizationRows(organizationId, "batches", mapBeBatchToEnriched);
+      return rows.filter((row) => byId.has(row.eventId))
+        .map((row) => ({ ...row, event: byId.get(row.eventId) }));
     }
     return [];
   },

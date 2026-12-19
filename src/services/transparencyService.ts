@@ -1,4 +1,5 @@
 import apiClient from "@/lib/api/axiosClient";
+import { organizationRows } from "@/lib/api/organizationRows";
 import { tripService } from "./tripService";
 import type {
   BatchStatus,
@@ -59,21 +60,14 @@ export const transparencyService = {
         return list;
       }
     }
+    if (filters?.organizationId) {
+      const list = await organizationRows(filters.organizationId, "evidence", mapBeEvidence, filters.eventId);
+      return filters.onlyPublicApproved
+        ? list.filter((e) => e.status === "APPROVED_PUBLIC" && e.privacyConfirmed)
+        : list;
+    }
     if (filters?.eventId) {
       const trips = await tripService.getByOrganization(undefined, filters.eventId);
-      const results = await Promise.all(
-        trips.map((t) =>
-          apiClient.get<any, any[]>(`/evidence/trip/${t.id}`).catch(() => [])
-        )
-      );
-      let list = results.flat().map(mapBeEvidence);
-      if (filters?.onlyPublicApproved) {
-        list = list.filter((e) => e.status === "APPROVED_PUBLIC");
-      }
-      return list;
-    }
-    if (filters?.organizationId) {
-      const trips = await tripService.getByOrganization(filters.organizationId);
       const results = await Promise.all(
         trips.map((t) =>
           apiClient.get<any, any[]>(`/evidence/trip/${t.id}`).catch(() => [])
@@ -151,13 +145,14 @@ export const transparencyService = {
    * Tra cứu công khai hành trình hiện vật theo trackingId qua BE (GET /api/transparency/track/:trackingId)
    */
   async trackByTrackingId(
-    trackingIdInput: string
+    trackingIdInput: string,
+    signal?: AbortSignal,
   ): Promise<PublicTrackingResult | null> {
     const code = trackingIdInput.trim().toUpperCase();
     if (!code) return null;
 
     try {
-      const res = await apiClient.get<any, any>(`/transparency/track/${code}`);
+      const res = await apiClient.get<any, any>(`/transparency/track/${encodeURIComponent(code)}`, { signal });
       if (!res || !res.donation) {
         return null;
       }
@@ -264,10 +259,12 @@ export const transparencyService = {
     batchId?: string;
     tripId?: string;
     donationId?: string;
-  }): Promise<TransparencyLog[]> {
+  }, signal?: AbortSignal, publicOnly = false): Promise<TransparencyLog[]> {
     try {
       if (filters?.eventId && filters.eventId !== "ALL") {
         const res = await apiClient.get<any, any>("/transparency/timeline", {
+          signal,
+          headers: publicOnly ? { Authorization: false } : undefined,
           params: {
             entityType: "EVENT",
             entityId: filters.eventId,
@@ -312,7 +309,8 @@ export const transparencyService = {
         eventId: l.eventId,
         timestamp: l.createdAt || l.timestamp,
       }));
-    } catch {
+    } catch (error) {
+      if (signal) throw error;
       return [];
     }
   },

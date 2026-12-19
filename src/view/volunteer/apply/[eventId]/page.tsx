@@ -42,7 +42,7 @@ export default function VolunteerApplyPage({
   const resolvedParams = use(params);
   const eventId = resolvedParams.eventId;
   const router = useRouter();
-  const { user } = useAuth();
+  const { user, isLoading: checkingSession } = useAuth();
   const { showToast } = useToast();
   const { t } = useTranslation();
 
@@ -74,12 +74,14 @@ export default function VolunteerApplyPage({
   ];
 
   useEffect(() => {
+    if (checkingSession) return;
     let isMounted = true;
+    const controller = new AbortController();
     setLoading(true);
 
     Promise.all([
-      eventService.getById(eventId),
-      user ? volunteerService.getByUser(user.id) : Promise.resolve([]),
+      eventService.getById(eventId, controller.signal),
+      user?.id ? volunteerService.getByUser(user.id, eventId, controller.signal) : Promise.resolve([]),
     ])
       .then(([evt, userApps]) => {
         if (!isMounted) return;
@@ -96,9 +98,7 @@ export default function VolunteerApplyPage({
         const match = userApps.find(
           (a) => a.eventId === eventId && a.status !== "REJECTED"
         );
-        if (match) {
-          setExistingApp(match);
-        }
+        setExistingApp(match ?? null);
 
         if (user?.phone) {
           setEmergencyPhone(user.phone);
@@ -112,8 +112,9 @@ export default function VolunteerApplyPage({
 
     return () => {
       isMounted = false;
+      controller.abort();
     };
-  }, [eventId, user]);
+  }, [eventId, user?.id, user?.phone, checkingSession]);
 
   const toggleSkill = (skill: string) => {
     setSelectedSkills((prev) =>

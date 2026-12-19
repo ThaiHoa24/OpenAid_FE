@@ -38,7 +38,7 @@ export default function DonateInKindPage({
 }) {
   const resolvedParams = use(params);
   const eventId = resolvedParams.eventId;
-  const { user } = useAuth();
+  const { user, isLoading: checkingSession } = useAuth();
   const { showToast } = useToast();
 
   const [event, setEvent] = useState<EnrichedEvent | null>(null);
@@ -58,20 +58,16 @@ export default function DonateInKindPage({
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
+    if (checkingSession) return;
     let isMounted = true;
+    const controller = new AbortController();
     setLoading(true);
 
-    Promise.all([
-      eventService.getById(eventId),
-      donationService.getNeedsByEvent(eventId).catch(() => []),
-    ])
-      .then(([res, needsRes]) => {
+    eventService.getById(eventId, controller.signal)
+      .then((res) => {
         if (!isMounted) return;
         setEvent(res);
-        const needs =
-          Array.isArray(needsRes) && needsRes.length > 0
-            ? needsRes
-            : res?.donationNeeds || [];
+        const needs = res?.donationNeeds ?? [];
         setDonationNeeds(needs);
         if (needs.length > 0) {
           setSelectedNeedId(needs[0].id);
@@ -88,8 +84,9 @@ export default function DonateInKindPage({
 
     return () => {
       isMounted = false;
+      controller.abort();
     };
-  }, [eventId, user]);
+  }, [eventId, user?.id, user?.phone, checkingSession]);
 
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];

@@ -6,7 +6,7 @@ import type {
   VolunteerApplication,
   VolunteerRole,
 } from "@/types";
-import { eventService } from "./eventService";
+import { organizationRows } from "@/lib/api/organizationRows";
 
 export interface EnrichedVolunteerApplication extends VolunteerApplication {
   user?: User;
@@ -68,8 +68,8 @@ export const volunteerService = {
   /**
    * Lấy danh sách đơn ứng tuyển TNV của bản thân từ BE
    */
-  async getByUser(userId: string): Promise<EnrichedVolunteerApplication[]> {
-    const items = await apiClient.get<any, any[]>("/volunteers/my");
+  async getByUser(userId: string, eventId?: string, signal?: AbortSignal): Promise<EnrichedVolunteerApplication[]> {
+    const items = await apiClient.get<any, any[]>("/volunteers/my", { params: { eventId }, signal });
     if (!Array.isArray(items)) return [];
     return items.map(mapBeVolunteerToEnriched);
   },
@@ -91,16 +91,7 @@ export const volunteerService = {
       return this.getByEvent(eventId);
     }
     if (organizationId) {
-      const events = await eventService.getAll({ organizationId, includeDrafts: true });
-      if (events.length === 0) return [];
-      const results = await Promise.all(
-        events.map((e) =>
-          this.getByEvent(e.id)
-            .then((list) => list.map((a) => (a.event ? a : { ...a, event: e })))
-            .catch(() => [])
-        )
-      );
-      return results.flat();
+      return organizationRows(organizationId, "volunteers", mapBeVolunteerToEnriched);
     }
     return [];
   },

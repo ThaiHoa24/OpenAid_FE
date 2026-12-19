@@ -245,9 +245,9 @@ export const eventService = {
   /**
    * Lấy chi tiết chiến dịch theo ID từ BE
    */
-  async getById(id: string): Promise<EnrichedEvent | null> {
+  async getById(id: string, signal?: AbortSignal): Promise<EnrichedEvent | null> {
     try {
-      const beEvent = await apiClient.get<any, any>(`/events/${id}`);
+      const beEvent = await apiClient.get<any, any>(`/events/${id}`, { signal });
       if (beEvent) {
         return mapBeEventToEnriched(beEvent);
       }

@@ -55,14 +55,16 @@ export default function OrganizerOrganizationPage() {
   const [newMemberEmail, setNewMemberEmail] = useState("");
   const [newMemberRole, setNewMemberRole] = useState<"MEMBER" | "ORGANIZER">("MEMBER");
 
-  const loadData = useCallback(async () => {
-    if (!activeOrganization) {
+  const organizationId = activeOrganization?.id;
+  const loadData = useCallback(async (signal?: AbortSignal) => {
+    if (!organizationId) {
       setIsLoading(false);
       return;
     }
     setIsLoading(true);
     try {
-      const details = await organizationService.getById(activeOrganization.id);
+      const details = await organizationService.getById(organizationId, signal);
+      if (signal?.aborted) return;
       setOrgDetails(details);
       setMembers(details.members || []);
       setEditForm({
@@ -72,16 +74,19 @@ export default function OrganizerOrganizationPage() {
         phoneNumber: details.contactPhone || details.phoneNumber || "",
         address: details.address || "",
       });
-    } catch (err: any) {
+    } catch (err: unknown) {
+      if (signal?.aborted) return;
       console.error(err);
       showToast("Không thể tải thông tin tổ chức", "error");
     } finally {
-      setIsLoading(false);
+      if (!signal?.aborted) setIsLoading(false);
     }
-  }, [activeOrganization, showToast]);
+  }, [organizationId, showToast]);
 
   useEffect(() => {
-    loadData();
+    const controller = new AbortController();
+    void loadData(controller.signal);
+    return () => controller.abort();
   }, [loadData]);
 
   // Handle Edit Organization
@@ -322,6 +327,8 @@ export default function OrganizerOrganizationPage() {
                       <tr key={m.userId} className="hover:bg-slate-50/80 transition-colors">
                         <td className="py-3.5 px-4 font-semibold text-slate-900 flex items-center gap-2.5">
                           <img
+                            loading="lazy"
+                            decoding="async"
                             src={
                               m.user?.avatarUrl ||
                               "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&q=80&w=100"
