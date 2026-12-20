@@ -9,6 +9,8 @@ import type {
   ChatConversationMetadata,
   ChatFeedback,
   ChatHistoryPage,
+  DonationEvidencePage,
+  DonationEvidenceRequest,
 } from "@/types/chatbot";
 
 export interface AiHistoryItem {
@@ -23,6 +25,7 @@ export interface ApiChatMessage {
   createdAt: string;
   feedback?: ChatFeedback;
   campaigns?: CampaignRecommendation[];
+  donationEvidence?: DonationEvidenceRequest;
 }
 
 export interface ApiChatConversation extends ChatConversationMetadata {
@@ -51,6 +54,16 @@ function getHistoryToken(userId: string) {
 }
 
 export const aiService = {
+  getDonationEvidence(userId: string, request: DonationEvidenceRequest, skip: number, take: number, signal: AbortSignal) {
+    const token = getHistoryToken(userId);
+    if (!token) return Promise.reject<DonationEvidencePage>(new CanceledError());
+    return apiClient.get<unknown, DonationEvidencePage>("/ai/donation-evidence", {
+      params: { trackingId: request.trackingId, skip, take },
+      headers: { Authorization: `Bearer ${token}` },
+      signal,
+    });
+  },
+
   async chatGuest(
     message: string,
     history: AiHistoryItem[],

@@ -95,6 +95,7 @@ function mapApiMessage(m: ApiChatMessage): ChatMessage {
     status: "sent",
     feedback: m.feedback ?? null,
     campaigns: m.campaigns,
+    donationEvidence: m.donationEvidence,
   };
 }
 

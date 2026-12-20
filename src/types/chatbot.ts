@@ -24,6 +24,8 @@ export interface CampaignRecommendation {
     | "Đã kết thúc"
     | "Đã huỷ";
   category: string;
+  organization?: string;
+  needs?: Array<{ item: string; unit: string; remaining: number }>;
   summary: string;
   href: string;
   imageUrl?: string;
@@ -32,6 +34,30 @@ export interface CampaignRecommendation {
   volunteerRoles?: CampaignVolunteerRole[];
   accentVariant: "forest" | "amber" | "mint";
   isSampleData?: boolean;
+}
+
+export interface DonationEvidenceRequest {
+  trackingId?: string;
+}
+
+export interface ChatEvidencePhoto {
+  id: string;
+  imageUrl: string;
+  caption: string | null;
+  pointName: string;
+  tripCode: string;
+  uploadedAt: string;
+}
+
+export interface DonationEvidencePage {
+  items: Array<{
+    trackingId: string;
+    eventTitle: string;
+    item: string;
+    batchCode: string;
+    photos: ChatEvidencePhoto[];
+  }>;
+  nextSkip: number | null;
 }
 
 export interface ChatMessage {
@@ -43,6 +69,7 @@ export interface ChatMessage {
   feedback?: ChatFeedback;
   errorMessage?: string;
   campaigns?: CampaignRecommendation[];
+  donationEvidence?: DonationEvidenceRequest;
 }
 
 export interface ChatConversationMetadata {

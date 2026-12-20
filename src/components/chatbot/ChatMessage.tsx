@@ -15,7 +15,9 @@ import type {
   ChatFeedback,
   ChatMessage as ChatMessageType,
 } from "@/types/chatbot";
-import { CampaignRecommendationCard } from "./CampaignRecommendationCard";
+import { hasRepeatedCampaignList } from "@/lib/chatCards";
+import { CampaignCards } from "./CampaignRecommendationCard";
+import { DonationEvidenceGallery } from "./DonationEvidenceGallery";
 import { OpenAidAIIcon } from "./OpenAidAIIcon";
 import styles from "./chatbot.module.css";
 
@@ -531,6 +533,8 @@ export function ChatMessage({
     );
   }
 
+  const repeatedList = hasRepeatedCampaignList(message.content, message.campaigns);
+
   // Assistant Response — Clean, containerless typography directly on conversation canvas
   return (
     <div
@@ -540,20 +544,18 @@ export function ChatMessage({
       <OpenAidAIIcon size="sm" className="mt-0.5 shrink-0" />
 
       <div className="flex-1 min-w-0 pt-0.5">
-        <div className="break-words">
-          {renderMarkdownContent(message.content)}
-        </div>
-
+        {!repeatedList && <div className="break-words">{renderMarkdownContent(message.content)}</div>}
         {message.campaigns && message.campaigns.length > 0 && (
-          <div className="mt-5 space-y-3">
-            {message.campaigns.map((campaign, idx) => (
-              <CampaignRecommendationCard
-                key={campaign.id}
-                campaign={campaign}
-                index={idx + 1}
-              />
-            ))}
-          </div>
+          <CampaignCards campaigns={message.campaigns} />
+        )}
+        {repeatedList && (
+          <details className="mt-3 text-xs text-brand-muted">
+            <summary className="cursor-pointer">Xem nguyên văn phản hồi đã lưu</summary>
+            <div className="mt-2 break-words">{renderMarkdownContent(message.content)}</div>
+          </details>
+        )}
+        {message.donationEvidence && (
+          <DonationEvidenceGallery key={message.donationEvidence.trackingId ?? "all"} request={message.donationEvidence} />
         )}
 
         {/* Minimal Action Toolbar */}

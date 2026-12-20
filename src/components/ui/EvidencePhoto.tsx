@@ -29,7 +29,8 @@ export function EvidenceImage({ src, alt, className }: {
 }
 
 export function EvidencePreview({ photo, onClose }: {
-  photo: EnrichedEvidence;
+  photo: Pick<EnrichedEvidence, "imageUrl" | "caption" | "status" | "uploadedAt" | "trip" | "distributionPoint">
+    & Partial<Pick<EnrichedEvidence, "uploadedByName">>;
   onClose: () => void;
 }) {
   const modal = useRef<HTMLDialogElement>(null);
@@ -59,7 +60,7 @@ export function EvidencePreview({ photo, onClose }: {
       <div className="space-y-2 p-4 text-sm text-slate-900">
         <StatusBadge status={photo.status} />
         {photo.caption && <p className="wrap-anywhere">{photo.caption}</p>}
-        <p className="text-xs text-slate-600">Người gửi · {photo.uploadedByName}</p>
+        {photo.uploadedByName && <p className="text-xs text-slate-600">Người gửi · {photo.uploadedByName}</p>}
       </div>
     </dialog>
   );

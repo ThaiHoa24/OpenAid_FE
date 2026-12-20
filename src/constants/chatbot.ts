@@ -32,7 +32,7 @@ export const SUGGESTED_PROMPTS: SuggestedPrompt[] = [
     id: "find-campaign",
     title: "Tìm chiến dịch",
     description: "Khám phá những chiến dịch cứu trợ và hoạt động đang diễn ra.",
-    prompt: "Có những chiến dịch tình nguyện nào đang diễn ra tại Đà Nẵng?",
+    prompt: "Hiển thị các chiến dịch đang diễn ra",
     icon: "MapPin",
   },
   {
@@ -51,9 +51,9 @@ export const SUGGESTED_PROMPTS: SuggestedPrompt[] = [
   },
   {
     id: "track-contribution",
-    title: "Theo dõi đóng góp",
-    description: "Tìm hiểu hành trình hiện vật và lô hàng cứu trợ.",
-    prompt: "Làm thế nào để theo dõi hiện vật tôi đã quyên góp?",
+    title: "Xem ảnh minh chứng",
+    description: "Xem ảnh tại điểm phát và tra cứu các khoản quyên góp của bạn.",
+    prompt: "Cho tôi xem ảnh minh chứng của các lần quyên góp hiện vật của tôi",
     icon: "PackageCheck",
   },
 ];

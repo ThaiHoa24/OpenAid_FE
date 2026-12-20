@@ -38,6 +38,8 @@ export function ChatMessageList({
   const prevMessageCountRef = useRef(messages.length);
   const prevIsTypingRef = useRef(isTyping);
   const [showScrollToBottom, setShowScrollToBottom] = useState(false);
+  const last = messages.at(-1);
+  const hasCards = !!(last?.campaigns?.length || last?.donationEvidence);
 
   const checkScrollPosition = useCallback(() => {
     const el = scrollContainerRef.current;
@@ -81,6 +83,16 @@ export function ChatMessageList({
       return;
     }
 
+    // A long result should open at its first card, not its last row.
+    if (hasCards && !isTyping &&
+      (conversationChanged || finishedSwitching || (contentChanged && isNearBottomRef.current))) {
+      const raf = requestAnimationFrame(() => {
+        bottomAnchorRef.current?.previousElementSibling?.scrollIntoView({ block: "start" });
+        checkScrollPosition();
+      });
+      return () => cancelAnimationFrame(raf);
+    }
+
     if (conversationChanged || finishedSwitching) {
       scrollToBottom("auto");
       const raf = requestAnimationFrame(() => {
@@ -95,7 +107,7 @@ export function ChatMessageList({
       });
       return () => cancelAnimationFrame(raf);
     }
-  }, [conversationId, isSwitching, messages.length, isTyping, scrollToBottom]);
+  }, [conversationId, isSwitching, messages.length, isTyping, scrollToBottom, hasCards, checkScrollPosition]);
 
   return (
     <div className="relative flex-1 min-h-0 flex flex-col">

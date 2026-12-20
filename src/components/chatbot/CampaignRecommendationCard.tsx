@@ -1,162 +1,117 @@
 "use client";
 
-import React, { useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import {
-  ArrowUpRight,
-  Calendar,
-  HeartHandshake,
-  MapPin,
-  Users,
+  ArrowUpRight, Calendar, ChevronDown, HeartHandshake, MapPin, Package, Users,
 } from "lucide-react";
+import { getCategoryLabel } from "@/lib/constants";
+import { API_BASE_URL } from "@/lib/api/axiosClient";
+import { chatImageUrl } from "@/lib/chatCards";
 import type { CampaignRecommendation } from "@/types/chatbot";
 
-interface CampaignRecommendationCardProps {
-  campaign: CampaignRecommendation;
-  index?: number;
-}
-
 export function CampaignRecommendationCard({
-  campaign,
-  index,
-}: CampaignRecommendationCardProps) {
+  campaign, index,
+}: { campaign: CampaignRecommendation; index: number }) {
   const [imgFailed, setImgFailed] = useState(false);
-
-  const statusStyle =
-    campaign.status === "Cần hỗ trợ gấp"
-      ? "bg-amber-50 text-amber-700 border-amber-200/80"
-      : campaign.status === "Đang diễn ra"
-      ? "bg-mint-50 text-forest-700 border-mint-200/80"
-      : "bg-gray-50 text-brand-muted border-[#E5E7EB]";
-
-  const showImage = Boolean(campaign.imageUrl && !imgFailed);
-  const openRoles = (campaign.volunteerRoles ?? []).filter(
-    (r) => r.remainingSlots > 0
-  );
-  const totalOpenSlots = openRoles.reduce(
-    (sum, r) => sum + r.remainingSlots,
-    0
-  );
-  const applyHref = campaign.volunteerHref || `/volunteer/apply/${campaign.id}`;
+  const image = chatImageUrl(campaign.imageUrl, API_BASE_URL);
+  const isClosed = campaign.status === "Đã kết thúc" || campaign.status === "Đã huỷ";
+  const roles = isClosed ? [] : (campaign.volunteerRoles ?? []).filter((role) => role.remainingSlots > 0);
+  const slots = roles.reduce((total, role) => total + role.remainingSlots, 0);
+  const needs = campaign.needs;
 
   return (
-    <article className="group flex flex-col sm:flex-row gap-3.5 rounded-2xl bg-white border border-[#E5E7EB] p-3.5 hover:border-forest-300 transition-colors">
-      {/* Compact Desktop Thumbnail (112px) */}
-      <div className="relative w-full sm:w-28 h-32 sm:h-28 shrink-0 overflow-hidden rounded-xl bg-forest-50 border border-[#E5E7EB]/70">
-        {showImage ? (
+    <article className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-brand-border bg-white shadow-subtle transition-colors hover:border-forest-300">
+      <Link href={campaign.href} prefetch={false} aria-label={campaign.title}
+        className="relative block h-36 overflow-hidden bg-forest-50">
+        {image && !imgFailed ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={campaign.imageUrl}
-            alt={campaign.title}
-            onError={() => setImgFailed(true)}
-            className="w-full h-full object-cover"
-          />
+          <img src={image} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer"
+            onError={() => setImgFailed(true)} className="size-full object-cover" />
         ) : (
-          <div
-            className="w-full h-full flex items-center justify-center text-forest-700/60"
-            aria-hidden="true"
-          >
-            <HeartHandshake className="w-9 h-9" />
-          </div>
+          <HeartHandshake aria-hidden className="mx-auto h-full w-10 text-forest-600/60" />
         )}
-
-        {typeof index === "number" && (
-          <span className="absolute top-2 left-2 inline-flex items-center justify-center min-w-[22px] h-[22px] px-1.5 rounded-md text-[11px] font-semibold bg-[#1C4D38]/90 text-white">
-            {index}
-          </span>
-        )}
-      </div>
-
-      {/* Structured Content */}
-      <div className="flex flex-1 min-w-0 flex-col gap-2">
-        {/* Title & Status */}
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div className="min-w-0 flex-1">
-            <Link
-              href={campaign.href}
-              className="font-heading text-[15.5px] sm:text-base font-semibold text-[#111827] leading-snug hover:text-forest-700 transition-colors line-clamp-2"
-            >
-              {campaign.title}
-            </Link>
-            <div className="mt-1 flex flex-wrap items-center gap-x-3.5 gap-y-1 text-xs text-brand-muted">
-              <span className="inline-flex items-center gap-1 min-w-0">
-                <MapPin className="w-3.5 h-3.5 text-forest-600 shrink-0" />
-                <span className="truncate">{campaign.location}</span>
-              </span>
-              <span className="inline-flex items-center gap-1 shrink-0">
-                <Calendar className="w-3.5 h-3.5 text-forest-600 shrink-0" />
-                <span>{campaign.dateRange}</span>
-              </span>
-              {totalOpenSlots > 0 && (
-                <span className="inline-flex items-center gap-1 shrink-0 text-forest-700 font-medium">
-                  <Users className="w-3.5 h-3.5 shrink-0" />
-                  <span>Còn {totalOpenSlots} slot</span>
-                </span>
-              )}
-            </div>
-          </div>
-
-          <span
-            className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium border shrink-0 ${statusStyle}`}
-          >
+        <span className="absolute inset-x-0 top-0 flex items-center justify-between gap-2 bg-gradient-to-b from-black/30 to-transparent p-3 pb-6">
+          <span className="grid size-6 place-items-center rounded-lg bg-forest-800/95 text-xs font-bold text-white">{index}</span>
+          <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold shadow-sm ${campaign.status === "Cần hỗ trợ gấp" ? "bg-amber-50 text-amber-800" : isClosed ? "bg-slate-100 text-slate-700" : "bg-white text-forest-700"}`}>
             {campaign.status}
           </span>
+        </span>
+      </Link>
+
+      <div className="flex flex-1 flex-col gap-2.5 p-3.5">
+        <div>
+          <p className="text-[11px] font-bold uppercase tracking-wide text-forest-600">{getCategoryLabel(campaign.category)}</p>
+          <h3 className="mt-1 text-base font-bold leading-snug text-brand-dark">
+            <Link href={campaign.href} prefetch={false} className="wrap-anywhere hover:underline">{campaign.title}</Link>
+          </h3>
+          {campaign.organization && <p className="mt-1 text-xs text-brand-muted">{campaign.organization}</p>}
         </div>
-
-        {/* Volunteer Roles or Summary */}
-        {openRoles.length > 0 ? (
-          <div className="space-y-1.5">
-            {openRoles.slice(0, 3).map((role, rIdx) => (
-              <div
-                key={`${role.name}-${rIdx}`}
-                className="flex items-center justify-between gap-2 rounded-lg bg-[#F8FAF9] border border-[#E5E7EB]/80 px-2.5 py-1.5 text-xs"
-              >
-                <span className="min-w-0 text-[#1F2937] truncate">
-                  <strong className="font-medium">{role.name}</strong>
-                  <span className="text-brand-muted">
-                    {" "}
-                    · còn {role.remainingSlots} slot
-                  </span>
-                </span>
-                <Link
-                  href={applyHref}
-                  className="shrink-0 inline-flex items-center gap-0.5 font-medium text-forest-700 hover:text-forest-900 transition-colors"
-                >
-                  <span>Đăng ký</span>
-                  <ArrowUpRight className="w-3.5 h-3.5" />
-                </Link>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <p className="text-[13.5px] text-brand-muted leading-relaxed line-clamp-2">
-            {campaign.summary}
-          </p>
+        <div className="space-y-1.5 text-[13px] leading-snug text-slate-700">
+          <div className="flex items-start gap-2"><MapPin className="mt-0.5 size-3.5 shrink-0 text-forest-600" />{campaign.location}</div>
+          <div className="flex items-start gap-2"><Calendar className="mt-0.5 size-3.5 shrink-0 text-forest-600" />{campaign.dateRange}</div>
+          {needs?.length ? (
+            <div className="flex items-start gap-2">
+              <Package className="mt-0.5 size-3.5 shrink-0 text-forest-600" />
+              <span><strong className="font-semibold">{isClosed ? "Nhu cầu" : "Còn cần"}</strong>{" "}
+                {needs.map((need) => `${Number(need.remaining.toFixed(3)).toLocaleString("vi-VN")} ${need.unit} ${need.item}`).join(", ")}
+              </span>
+            </div>
+          ) : (
+            <p className="line-clamp-2 text-brand-muted">{campaign.summary}</p>
+          )}
+        </div>
+        {slots > 0 && (
+          <details className="group/roles rounded-xl bg-forest-50 px-3 text-xs text-forest-700">
+            <summary className="flex cursor-pointer list-none items-center gap-2 py-2.5 font-semibold">
+              <Users className="size-3.5" /> Còn {slots} chỗ tình nguyện
+              <ChevronDown className="ml-auto size-4 transition-transform group-open/roles:rotate-180" />
+            </summary>
+            <ul className="space-y-1.5 border-t border-forest-100 py-2">
+              {roles.map((role, i) => (
+                <li key={i} className="flex justify-between gap-2"><span>{role.name}</span><span className="shrink-0 font-medium">{role.remainingSlots} chỗ</span></li>
+              ))}
+            </ul>
+          </details>
         )}
-
-        {/* Footer Links */}
-        <div className="mt-auto pt-1.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <span className="text-brand-muted/90">{campaign.category}</span>
-          <div className="flex items-center gap-3.5">
-            {campaign.donateHref && (
-              <Link
-                href={campaign.donateHref}
-                className="inline-flex items-center gap-0.5 font-medium text-amber-700 hover:text-amber-800 transition-colors"
-              >
-                <span>Quyên góp</span>
-                <ArrowUpRight className="w-3.5 h-3.5" />
-              </Link>
-            )}
-            <Link
-              href={campaign.href}
-              className="inline-flex items-center gap-0.5 font-medium text-forest-700 hover:text-forest-900 transition-colors"
-            >
-              <span>Xem chi tiết</span>
-              <ArrowUpRight className="w-3.5 h-3.5" />
-            </Link>
-          </div>
+        <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-brand-border pt-3 text-xs font-semibold">
+          {!isClosed && campaign.donateHref && (
+            <Link href={campaign.donateHref} prefetch={false} className="rounded-full bg-forest-700 px-3 py-2 text-white hover:bg-forest-800">Quyên góp</Link>
+          )}
+          {slots > 0 && (
+            <Link href={campaign.volunteerHref || `/volunteer/apply/${campaign.id}`} prefetch={false}
+              className="rounded-full border border-forest-200 px-3 py-2 text-forest-700 hover:bg-forest-50">Đăng ký</Link>
+          )}
+          <Link href={campaign.href} prefetch={false} className="ml-auto inline-flex items-center gap-0.5 py-1.5 text-forest-700 hover:underline">
+            Chi tiết <ArrowUpRight className="size-3.5" />
+          </Link>
         </div>
       </div>
     </article>
+  );
+}
+
+export function CampaignCards({ campaigns }: { campaigns: CampaignRecommendation[] }) {
+  const [limit, setLimit] = useState(4);
+  const unique = Array.from(new Map(campaigns.map((card) => [card.id, card])).values());
+  return (
+    <section className="@container mt-3" aria-label="Chiến dịch phù hợp">
+      <div className="grid gap-3 @min-[620px]:grid-cols-2">
+        {unique.slice(0, limit).map((card, idx) => (
+          <CampaignRecommendationCard key={card.id} campaign={card} index={idx + 1} />
+        ))}
+      </div>
+      <div className="mt-3 flex flex-wrap items-center gap-3 text-xs font-semibold text-forest-700">
+        {limit < unique.length && (
+          <button type="button" onClick={() => setLimit(limit + 4)}
+            className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-forest-200 bg-white px-3 py-2 hover:bg-forest-50">
+            Xem thêm {Math.min(4, unique.length - limit)} chiến dịch <ChevronDown className="size-3.5" />
+          </button>
+        )}
+        <Link href="/events" prefetch={false} className="inline-flex items-center gap-1 hover:underline">
+          Tất cả chiến dịch <ArrowUpRight className="size-3.5" />
+        </Link>
+      </div>
+    </section>
   );
 }
