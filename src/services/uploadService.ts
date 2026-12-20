@@ -8,10 +8,7 @@ export interface UploadedFileResponse {
 }
 
 export const uploadService = {
-  /**
-   * Upload an image file (JPEG, PNG, WebP <= 5MB) to BE via POST /api/uploads
-   */
-  async uploadFile(file: File): Promise<UploadedFileResponse> {
+  validateImage(file: File) {
     if (!file) {
       throw new Error("Vui lòng chọn tệp hình ảnh để tải lên.");
     }
@@ -27,11 +24,14 @@ export const uploadService = {
     if (!allowedTypes.includes(file.type.toLowerCase())) {
       throw new Error("Định dạng tệp không hợp lệ. Chỉ chấp nhận JPG, PNG hoặc WebP.");
     }
+  },
 
+  async uploadFile(file: File): Promise<UploadedFileResponse> {
+    uploadService.validateImage(file);
     const formData = new FormData();
     formData.append("file", file);
 
-    const res = await apiClient.post<any, UploadedFileResponse>(
+    const res = await apiClient.post<unknown, UploadedFileResponse>(
       "/uploads",
       formData,
       {

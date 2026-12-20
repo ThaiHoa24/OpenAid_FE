@@ -1,4 +1,5 @@
 import apiClient from "@/lib/api/axiosClient";
+import { isPublishedPhoto } from "@/lib/evidence";
 import { organizationRows } from "@/lib/api/organizationRows";
 import { tripService } from "./tripService";
 import type {
@@ -25,10 +26,12 @@ export function mapBeEvidence(e: any): EnrichedEvidence {
     eventId: e.eventId || e.trip?.eventId || "",
     tripId: e.tripId,
     distributionPointId: e.distributionPointId,
+    distributionRecordId: e.distributionRecordId,
     batchId: e.distributionRecord?.tripBatch?.batchId || e.batchId || "",
     imageUrl: e.imageUrl,
     caption: e.caption || "",
-    privacyConfirmed: e.privacyConfirmed ?? true,
+    privacyConfirmed: e.privacyConfirmed === true,
+    reviewStatus: e.reviewStatus,
     status: (e.reviewStatus === "APPROVED" ? "APPROVED_PUBLIC" : e.reviewStatus === "REJECTED" ? "REJECTED_PUBLIC" : "PENDING_REVIEW") as EvidenceStatus,
     uploadedBy: e.uploadedById || e.uploadedBy || "",
     uploadedByName: e.uploadedBy?.fullName || e.uploadedByName || "Tình nguyện viên",
@@ -49,21 +52,17 @@ export const transparencyService = {
     eventId?: string;
     tripId?: string;
     onlyPublicApproved?: boolean;
-  }): Promise<EnrichedEvidence[]> {
+  }, signal?: AbortSignal): Promise<EnrichedEvidence[]> {
     if (filters?.tripId) {
-      const res = await apiClient.get<any, any[]>(`/evidence/trip/${filters.tripId}`);
-      if (Array.isArray(res)) {
-        let list = res.map(mapBeEvidence);
-        if (filters.onlyPublicApproved) {
-          list = list.filter((e) => e.status === "APPROVED_PUBLIC");
-        }
-        return list;
-      }
+      const res = await apiClient.get<unknown, unknown[]>(`/evidence/trip/${encodeURIComponent(filters.tripId)}`, { signal });
+      if (!Array.isArray(res)) throw new Error("Không thể đọc danh sách ảnh của chuyến xe.");
+      const list = res.map(mapBeEvidence);
+      return filters.onlyPublicApproved ? list.filter(isPublishedPhoto) : list;
     }
     if (filters?.organizationId) {
       const list = await organizationRows(filters.organizationId, "evidence", mapBeEvidence, filters.eventId);
       return filters.onlyPublicApproved
-        ? list.filter((e) => e.status === "APPROVED_PUBLIC" && e.privacyConfirmed)
+        ? list.filter(isPublishedPhoto)
         : list;
     }
     if (filters?.eventId) {
@@ -75,7 +74,7 @@ export const transparencyService = {
       );
       let list = results.flat().map(mapBeEvidence);
       if (filters?.onlyPublicApproved) {
-        list = list.filter((e) => e.status === "APPROVED_PUBLIC");
+        list = list.filter(isPublishedPhoto);
       }
       return list;
     }
@@ -116,7 +115,7 @@ export const transparencyService = {
       caption: payload.caption.trim(),
       privacyConfirmed: true,
       mimeType: payload.mimeType || "image/jpeg",
-      sizeBytes: payload.sizeBytes || 204800,
+      sizeBytes: payload.sizeBytes ?? 0,
     });
 
     return mapBeEvidence(res);

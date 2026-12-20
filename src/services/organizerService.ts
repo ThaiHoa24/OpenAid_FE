@@ -60,6 +60,7 @@ interface OrganizerSummary {
 
 interface TripCardRow {
   id: string;
+  eventId: string;
   tripCode: string;
   departureDate: string;
   departurePoint: string;
@@ -124,6 +125,7 @@ export const organizerService = {
   trips: paged("trips", mapBeTripToEnriched),
   tripCards: paged("trip-cards", (row: TripCardRow) => ({
     id: row.id,
+    eventId: row.eventId,
     tripCode: row.tripCode,
     scheduledDate: row.departureDate,
     departurePoint: row.departurePoint,

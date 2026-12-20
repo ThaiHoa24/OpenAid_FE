@@ -13,18 +13,22 @@ import { useOrganizerEventOptions, useOrganizerList, useOrganizerQuery } from "@
 import { organizerService } from "@/services/organizerService";
 import { OrganizerLoadError, OrganizerPagination } from "@/components/ui/OrganizerLoadState";
 import type { DistributionPointStatus, TripStatus } from "@/types";
-import { uploadService } from "@/services/uploadService";
+import { useTripEvidence } from "@/hooks/useTripEvidence";
+import { evidenceReviewHref } from "@/lib/evidence";
+import { transparencyService } from "@/services/transparencyService";
+import { EvidenceImage, EvidencePreview } from "@/components/ui/EvidencePhoto";
+import { useEvidenceDraft } from "./useEvidenceDraft";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import {
-  Truck, Plus, MapPin, Users, Package,
-  CheckCircle2, Clock, AlertCircle, X,
+  Truck, Plus, MapPin, Package,
+  CheckCircle2, X,
   Loader2, ArrowRight, Play, Camera, ShieldCheck, Ban, UploadCloud
 } from "lucide-react";
 
 export default function OrganizerTripsPage() {
   const { user, activeOrganization, isOrganizer } = useAuth();
   const { showToast } = useToast();
-  const { t, formatDate } = useTranslation();
+  const { t, formatDate, formatDateTime } = useTranslation();
 
   const searchParams = useSearchParams();
   const initialEventId = searchParams.get("eventId") || "ALL";
@@ -40,7 +44,6 @@ export default function OrganizerTripsPage() {
   const [readyBatches, setReadyBatches] = useState<EnrichedBatch[]>([]);
   const [selectedBatchIds, setSelectedBatchIds] = useState<string[]>([]);
   const [approvedVolunteers, setApprovedVolunteers] = useState<EnrichedVolunteerApplication[]>([]);
-  const [assignedVolunteers, setAssignedVolunteers] = useState<{ applicationId: string; userId: string; role: "LEADER" | "MEMBER" }[]>([]);
   const [leaderUserId, setLeaderUserId] = useState<string>("");
   const [distributionPoints, setDistributionPoints] = useState<{ name: string; address: string; plannedHouseholds: number }[]>([
     { name: "Thôn Thạch Bồ", address: "Xã Hòa Phong, Huyện Hòa Vang", plannedHouseholds: 80 },
@@ -63,35 +66,40 @@ export default function OrganizerTripsPage() {
     Record<string, { selected: boolean; quantity: number }>
   >({});
   const [distNote, setDistNote] = useState<string>("");
-  const [evidenceUrl, setEvidenceUrl] = useState<string>("");
-  const [evidenceCaption, setEvidenceCaption] = useState<string>("");
-  const [privacyConfirmed, setPrivacyConfirmed] = useState<boolean>(true);
-  const [isUploadingEvidence, setIsUploadingEvidence] = useState<boolean>(false);
+  const draft = useEvidenceDraft();
+  const addingPhoto = recordingPoint?.point.status === "DISTRIBUTED";
+  const [previewId, setPreviewId] = useState<string>();
+  function closeRecording() {
+    setRecordingPoint(null);
+    setDistNote("");
+    draft.reset();
+  }
 
-  const handleEvidenceFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleEvidenceFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    setIsUploadingEvidence(true);
+    e.target.value = "";
     try {
-      const res = await uploadService.uploadFile(file);
-      setEvidenceUrl(res.url);
-      showToast("Tải ảnh minh chứng thành công!", "success");
-    } catch (err: any) {
-      showToast(err.message || "Không thể tải lên hình ảnh", "error");
-    } finally {
-      setIsUploadingEvidence(false);
+      draft.chooseFile(file);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Không thể chọn tệp ảnh.", "error");
     }
   };
 
+  const userId = user?.id;
   const organizationId = activeOrganization?.id;
   const eventOptions = useOrganizerEventOptions(user?.id, organizationId);
-  const events = eventOptions.data ?? [];
+  const events = React.useMemo(() => eventOptions.data ?? [], [eventOptions.data]);
   const list = useOrganizerList(user?.id, organizationId, organizerService.tripCards, selectedEventId);
   const { isLoading, refresh: loadData } = list;
   const filteredTrips = list.data?.items ?? [];
 
   const [openTripId, setOpenTripId] = useState<string>();
-  const selectedTripId = filteredTrips.some((trip) => trip.id === openTripId) ? openTripId : undefined;
+  const selectedTrip = filteredTrips.find((trip) => trip.id === openTripId);
+  const selectedTripId = selectedTrip?.id;
+  const tripPhotos = useTripEvidence(user?.id, organizationId, selectedTrip?.eventId,
+    selectedTrip?.hasDistributedPoint ? selectedTripId : undefined);
+  const preview = tripPhotos.data?.find((photo) => photo.id === previewId);
   const loadTrip = useCallback(
     (signal: AbortSignal) => organizerService.getTripDetails(organizationId!, selectedTripId!, signal),
     [organizationId, selectedTripId],
@@ -121,7 +129,6 @@ export default function OrganizerTripsPage() {
       setReadyBatches([]);
       setSelectedBatchIds([]);
       setApprovedVolunteers([]);
-      setAssignedVolunteers([]);
       setLeaderUserId("");
       try {
         const [batches, vols] = await Promise.all([
@@ -133,19 +140,7 @@ export default function OrganizerTripsPage() {
         setSelectedBatchIds(batches.map((b) => b.id));
         setApprovedVolunteers(vols);
 
-        if (vols.length > 0) {
-          setLeaderUserId(vols[0].userId);
-          setAssignedVolunteers(
-            vols.map((v, i) => ({
-              applicationId: v.id,
-              userId: v.userId,
-              role: i === 0 ? "LEADER" : "MEMBER",
-            }))
-          );
-        } else {
-          setLeaderUserId(user?.id || "");
-          setAssignedVolunteers([]);
-        }
+        setLeaderUserId(vols[0]?.userId || userId || "");
 
         setTripName(
           `CHUYẾN_XE_CỨU_TRỢ_${new Date()
@@ -160,7 +155,7 @@ export default function OrganizerTripsPage() {
         if (!request.signal.aborted) setIsLoadingDeps(false);
       }
     },
-    [user?.id]
+    [userId]
   );
 
   // When opening create modal, pick the active/published campaign and load its batches & volunteers
@@ -196,8 +191,11 @@ export default function OrganizerTripsPage() {
     const qEventId = params.get("eventId");
     const shouldCreate = params.get("create") === "true";
     if (shouldCreate && qEventId && events.some((ev) => ev.id === qEventId)) {
-      handledQueryRef.current = true;
-      handleOpenCreateModal(qEventId);
+      queueMicrotask(() => {
+        if (handledQueryRef.current) return;
+        handledQueryRef.current = true;
+        void handleOpenCreateModal(qEventId);
+      });
     }
   }, [events, handleOpenCreateModal]);
 
@@ -235,8 +233,8 @@ export default function OrganizerTripsPage() {
       showToast(t("common.saveSuccess"), "success");
       setShowCreateModal(false);
       loadData();
-    } catch (err: any) {
-      showToast(err.message || t("common.networkError"), "error");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : t("common.networkError"), "error");
     } finally {
       setIsSubmitting(false);
     }
@@ -249,8 +247,8 @@ export default function OrganizerTripsPage() {
       const updated = await tripService.updateTripStatus(tripId, nextStatus, user);
       updateDisplayedTripStatus(tripId, updated.status);
       showToast(t("common.saveSuccess"), "success");
-    } catch (err: any) {
-      showToast(err.message || t("common.networkError"), "error");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : t("common.networkError"), "error");
     }
   };
 
@@ -265,8 +263,8 @@ export default function OrganizerTripsPage() {
         return { ...trip, points, distributionPoints: points };
       });
       showToast(t("common.saveSuccess"), "success");
-    } catch (err: any) {
-      showToast(err.message || t("common.networkError"), "error");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : t("common.networkError"), "error");
     }
   };
 
@@ -282,21 +280,37 @@ export default function OrganizerTripsPage() {
       const updated = await tripService.updateTripStatus(tripId, "CANCELLED", user, { cancelReason: reason });
       updateDisplayedTripStatus(tripId, updated.status);
       showToast(t("common.deleteSuccess"), "info");
-    } catch (err: any) {
-      showToast(err.message || t("common.networkError"), "error");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : t("common.networkError"), "error");
     }
   };
 
   // Submit Distribution Record (Supports multiple batches / item types per point)
   const handleRecordDistributionSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user || !recordingPoint || isSubmitting || !evidenceUrl.trim()) return;
-    if (!privacyConfirmed) {
-      showToast(t("organizer.trips.privacyConsentText"), "error");
+    if (!user || !recordingPoint || isSubmitting || !draft.ready) return;
+    const { trip, point } = recordingPoint;
+    if (addingPhoto) {
+      setIsSubmitting(true);
+      try {
+        const photo = await draft.prepare();
+        await transparencyService.uploadEvidence({
+          ...photo,
+          tripId: trip.id,
+          distributionPointId: point.id,
+          // A shared photo for several batches belongs to the point as a whole.
+          distributionRecordId: point.records.length === 1 ? point.records[0].id : undefined,
+        }, user);
+        tripPhotos.refresh();
+        closeRecording();
+        showToast(`Đã bổ sung ảnh tại ${point.name}. Ảnh đang chờ duyệt.`, "success");
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : "Không thể lưu ảnh minh chứng.", "error");
+      } finally {
+        setIsSubmitting(false);
+      }
       return;
     }
-
-    const { trip, point } = recordingPoint;
     const selectedItems = trip.batches
       .map((batch) => {
         const entry = batchDistributions[batch.id];
@@ -336,6 +350,7 @@ export default function OrganizerTripsPage() {
 
     setIsSubmitting(true);
     try {
+      const { imageUrl, caption, privacyConfirmed } = await draft.prepare();
       await tripService.recordDistributions({
         distributionPointId: point.id,
         items: selectedItems.map((item) => ({
@@ -343,7 +358,7 @@ export default function OrganizerTripsPage() {
           distributedQuantity: item.quantity,
           notes: distNote,
         })),
-        evidence: { imageUrl: evidenceUrl, caption: evidenceCaption, privacyConfirmed },
+        evidence: { imageUrl, caption, privacyConfirmed },
       });
       list.updateData((page) => ({
         ...page,
@@ -357,17 +372,11 @@ export default function OrganizerTripsPage() {
         return { ...current, points, distributionPoints: points };
       });
       tripDetails.refresh();
-
-      showToast(
-        `Đã ghi nhận phân phát ${selectedItems.length} loại hiện vật tại ${point.name}!`,
-        "success"
-      );
-      setRecordingPoint(null);
-      setEvidenceUrl("");
-      setEvidenceCaption("");
-      setDistNote("");
-    } catch (err: any) {
-      showToast(err.message || t("common.networkError"), "error");
+      tripPhotos.refresh();
+      showToast(`Đã lưu bàn giao tại ${point.name}. Ảnh minh chứng đang chờ duyệt.`, "success");
+      closeRecording();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : t("common.networkError"), "error");
     } finally {
       setIsSubmitting(false);
     }
@@ -381,12 +390,11 @@ export default function OrganizerTripsPage() {
         <p className="text-xs text-slate-500 mt-1 mb-6">
           {t("common.organizerOnly")}
         </p>
-        <button
-          onClick={() => { window.location.href = "/login"; }}
-          className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold shadow-sm transition-colors"
+        <Link href="/login"
+          className="block w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold shadow-sm transition-colors"
         >
           {t("auth.demoOrganizer")}
-        </button>
+        </Link>
       </div>
     );
   }
@@ -509,7 +517,15 @@ export default function OrganizerTripsPage() {
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
-                <span>{tItem.batchCount} lô hàng · {tItem.pointCount} điểm phát</span>
+                <div className="flex flex-wrap items-center gap-3">
+                  <span>{tItem.batchCount} lô hàng · {tItem.pointCount} điểm phát</span>
+                  {tItem.hasDistributedPoint && (
+                    <Link href={evidenceReviewHref(tItem.eventId, tItem.id)}
+                      className="inline-flex items-center gap-1 font-semibold text-indigo-700 hover:underline">
+                      <Camera className="size-4" /> Xem minh chứng chuyến xe
+                    </Link>
+                  )}
+                </div>
                 <button type="button" aria-expanded={selectedTripId === tItem.id}
                   onClick={() => setOpenTripId(selectedTripId === tItem.id ? undefined : tItem.id)}
                   className="rounded-xl border border-sky-200 bg-sky-50 px-3.5 py-2 font-semibold text-sky-800">
@@ -544,6 +560,8 @@ export default function OrganizerTripsPage() {
                 </div>
               </div>
 
+              <OrganizerLoadError error={tripPhotos.error} retry={tripPhotos.refresh} label="Không tải được ảnh minh chứng" />
+
               {/* Distribution Points Progression */}
               <div className="space-y-3">
                 <span className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
@@ -574,6 +592,39 @@ export default function OrganizerTripsPage() {
                               <Package className="w-3 h-3 text-emerald-600" />
                               {rec.itemType || rec.batchCode}: <strong>{rec.distributedQuantity} {rec.unit}</strong>
                             </span>
+                          ))}
+                        </div>
+                      )}
+
+                      {pt.status === "DISTRIBUTED" && (
+                        <div className="space-y-2 border-t border-slate-200/60 pt-3 text-xs">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <Link href={evidenceReviewHref(detail.eventId, detail.id, pt.id)}
+                              className="inline-flex items-center gap-1 font-semibold text-indigo-700 hover:underline">
+                              <ShieldCheck className="size-4" /> Xem và duyệt minh chứng
+                            </Link>
+                            <button type="button" onClick={() => setRecordingPoint({ trip: detail, point: pt })}
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 font-semibold text-slate-700 hover:bg-slate-100">
+                              <Camera className="size-3.5" /> Thêm ảnh
+                            </button>
+                          </div>
+                          {tripPhotos.isLoading && <p role="status" className="text-slate-500">Đang tải ảnh…</p>}
+                          {tripPhotos.data && !tripPhotos.data.some((photo) => photo.distributionPointId === pt.id) && (
+                            <p className="text-slate-500">Chưa có ảnh minh chứng tại điểm này.</p>
+                          )}
+                          {tripPhotos.data?.filter((photo) => photo.distributionPointId === pt.id).map((photo) => (
+                            <button type="button" key={photo.id} onClick={() => setPreviewId(photo.id)}
+                              aria-label={`Xem ảnh tại ${pt.name} · ${photo.caption}`}
+                              className="flex w-full items-center gap-3 rounded-xl border border-slate-200 bg-white p-2 text-left hover:border-indigo-300">
+                              <span className="block h-16 w-20 shrink-0 overflow-hidden rounded-lg bg-slate-100">
+                                <EvidenceImage src={photo.imageUrl} alt={photo.caption || pt.name} className="size-full object-cover" />
+                              </span>
+                              <span className="min-w-0 space-y-1">
+                                <StatusBadge status={photo.status} />
+                                <span className="block truncate font-medium text-slate-800">{photo.caption || "Ảnh bàn giao"}</span>
+                                <span className="block text-[11px] text-slate-500">{formatDateTime(photo.uploadedAt)} · Xem ảnh lớn</span>
+                              </span>
+                            </button>
                           ))}
                         </div>
                       )}
@@ -685,10 +736,12 @@ export default function OrganizerTripsPage() {
       )}
       <OrganizerPagination skip={list.skip} nextSkip={list.data?.nextSkip} previous={list.previous} next={list.next} isLoading={isLoading} />
 
+      {preview && <EvidencePreview photo={preview} onClose={() => setPreviewId(undefined)} />}
+
       {/* Record Distribution & Upload Evidence Modal */}
       {recordingPoint && (
         <div
-          onClick={() => setRecordingPoint(null)}
+          onClick={isSubmitting ? undefined : closeRecording}
           className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 sm:p-6"
         >
           <div
@@ -697,12 +750,12 @@ export default function OrganizerTripsPage() {
           >
             <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4 shrink-0">
               <div>
-                <h3 className="text-base font-bold text-slate-900">{t("organizer.trips.modalRecordTitle")}</h3>
+                <h3 className="text-base font-bold text-slate-900">{addingPhoto ? "Bổ sung ảnh minh chứng" : t("organizer.trips.modalRecordTitle")}</h3>
                 <p className="text-xs text-slate-500 mt-0.5">{recordingPoint.point.name}</p>
               </div>
               <button
                 type="button"
-                onClick={() => setRecordingPoint(null)}
+                onClick={isSubmitting ? undefined : closeRecording}
                 className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
               >
                 <X className="w-5 h-5" />
@@ -711,6 +764,11 @@ export default function OrganizerTripsPage() {
 
             <form onSubmit={handleRecordDistributionSubmit} className="flex flex-col flex-1 min-h-0 text-xs">
               <div className="flex-1 overflow-y-auto px-6 py-4 space-y-4">
+              <fieldset disabled={isSubmitting} className="min-w-0 space-y-4">
+              {addingPhoto ? (
+                <p className="rounded-xl bg-sky-50 p-3 text-sky-900">Ảnh mới sẽ được gửi để kiểm duyệt. Số lượng đã bàn giao tại điểm này được giữ nguyên.</p>
+              ) : (
+              <>
               {/* Multi-Batch Selector & Per-Item Quantities */}
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between">
@@ -867,6 +925,8 @@ export default function OrganizerTripsPage() {
                 />
               </div>
 
+              </>
+              )}
               <div className="pt-2 border-t border-slate-100 space-y-3">
                 <div className="font-bold text-slate-900 flex items-center gap-1.5">
                   <Camera className="w-4 h-4 text-indigo-600" />
@@ -874,42 +934,33 @@ export default function OrganizerTripsPage() {
                 </div>
 
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">{t("organizer.trips.photoUrlLabel")}</label>
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="text"
-                      required
-                      value={evidenceUrl}
-                      onChange={(e) => setEvidenceUrl(e.target.value)}
-                      placeholder="https://... hoặc tải ảnh từ máy tính"
-                      className="flex-1 px-3 py-2 border border-slate-300 rounded-xl text-slate-900 text-xs"
-                    />
-                    <label className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer border border-slate-200 shrink-0">
-                      {isUploadingEvidence ? <Loader2 className="w-4 h-4 animate-spin text-emerald-600" /> : <UploadCloud className="w-4 h-4 text-emerald-600" />}
-                      <span>{isUploadingEvidence ? "Đang tải..." : "Tải ảnh"}</span>
-                      <input
-                        type="file"
-                        accept="image/jpeg,image/png,image/webp"
-                        onChange={handleEvidenceFileChange}
-                        className="hidden"
-                        disabled={isUploadingEvidence}
-                      />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 font-semibold text-indigo-800 hover:bg-indigo-100 focus-within:ring-2">
+                      <UploadCloud className="size-4" /> {draft.file ? "Đổi ảnh" : "Chụp hoặc chọn ảnh"}
+                      <input type="file" accept="image/jpeg,image/png,image/webp" onChange={handleEvidenceFileChange} className="sr-only" />
                     </label>
+                    {draft.file ? (
+                      <button type="button" className="text-rose-700 hover:underline" onClick={() => draft.chooseFile()}>Bỏ ảnh</button>
+                    ) : (
+                      <input type="url" aria-label="Đường dẫn ảnh" value={draft.url}
+                        onChange={(e) => draft.changeUrl(e.target.value)}
+                        placeholder="Hoặc dán đường dẫn ảnh https://…"
+                        className="min-w-0 flex-1 basis-48 rounded-xl border border-slate-300 px-3 py-2" />
+                    )}
                   </div>
-                  {evidenceUrl && (
-                    <div className="mt-2 relative w-full h-24 rounded-lg overflow-hidden border border-slate-200 bg-slate-50">
-                      <img src={evidenceUrl} alt="Evidence preview" className="w-full h-full object-cover" />
+                  <p className="mt-2 text-[11px] text-slate-600">JPG, PNG hoặc WebP, tối đa 5 MB. Ảnh chỉ hiện trên trang tra cứu sau khi được duyệt công khai.</p>
+                  {draft.preview && (
+                    <div className="mt-2 space-y-1.5">
+                      <EvidenceImage src={draft.preview} alt="Xem trước ảnh minh chứng" className="h-36 w-full rounded-lg border border-slate-200 bg-slate-50 object-contain" />
+                      <p className="font-medium text-amber-800">Ảnh xem trước · Chưa lưu vào điểm phát</p>
                     </div>
                   )}
                 </div>
 
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">{t("organizer.trips.photoCaptionLabel")}</label>
-                  <input
-                    type="text"
-                    required
-                    value={evidenceCaption}
-                    onChange={(e) => setEvidenceCaption(e.target.value)}
+                  <label htmlFor="evidence-caption" className="block font-semibold text-slate-700 mb-1">{t("organizer.trips.photoCaptionLabel")}</label>
+                  <input id="evidence-caption" type="text" required value={draft.caption}
+                    onChange={(e) => draft.setCaption(e.target.value)}
                     className="w-full px-3 py-2 border border-slate-300 rounded-xl text-slate-900"
                   />
                 </div>
@@ -920,8 +971,8 @@ export default function OrganizerTripsPage() {
                     <input
                       type="checkbox"
                       required
-                      checked={privacyConfirmed}
-                      onChange={(e) => setPrivacyConfirmed(e.target.checked)}
+                      checked={draft.confirmed}
+                      onChange={(e) => draft.setConfirmed(e.target.checked)}
                       className="mt-0.5 rounded border-purple-300 text-purple-600 focus:ring-purple-500"
                     />
                     <div className="text-[11px] text-purple-900 leading-relaxed">
@@ -930,12 +981,13 @@ export default function OrganizerTripsPage() {
                   </label>
                 </div>
               </div>
+              </fieldset>
               </div>
 
               <div className="px-6 py-3.5 border-t border-slate-100 flex items-center justify-end gap-3 shrink-0 bg-white">
                 <button
                   type="button"
-                  onClick={() => setRecordingPoint(null)}
+                  onClick={isSubmitting ? undefined : closeRecording}
                   className="px-4 py-2 border border-slate-200 rounded-xl text-slate-700 hover:bg-slate-50 font-semibold"
                 >
                   {t("common.cancel")}
@@ -952,7 +1004,7 @@ export default function OrganizerTripsPage() {
                     return qty <= 0 || qty > rem;
                   });
                   const isDisabled =
-                    isSubmitting || selectedBatches.length === 0 || hasInvalidQty;
+                    isSubmitting || !draft.ready || (!addingPhoto && (selectedBatches.length === 0 || hasInvalidQty));
                   return (
                     <button
                       type="submit"
@@ -960,7 +1012,7 @@ export default function OrganizerTripsPage() {
                       className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-semibold shadow-sm transition-colors flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
-                      {t("organizer.trips.saveAndCompletePointBtn")}
+                      {draft.uploading ? "Đang tải ảnh…" : isSubmitting ? "Đang lưu…" : addingPhoto ? "Gửi ảnh để duyệt" : t("organizer.trips.saveAndCompletePointBtn")}
                     </button>
                   );
                 })()}

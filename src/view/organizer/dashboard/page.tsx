@@ -381,7 +381,7 @@ export default function OrganizerDashboardPage() {
                       </div>
                     </div>
                     <Link
-                      href="/organizer/transparency"
+                      href="/organizer/transparency?status=PENDING"
                       className="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-[11px] font-semibold shrink-0 transition-colors"
                     >
                       Duyệt ngay

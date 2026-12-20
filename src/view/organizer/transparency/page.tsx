@@ -2,6 +2,9 @@
 
 import { useState, useCallback } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { useTripEvidence } from "@/hooks/useTripEvidence";
+import { EvidenceImage, EvidencePreview } from "@/components/ui/EvidencePhoto";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/components/ui/ToastProvider";
 import { useTranslation } from "@/hooks/useTranslation";
@@ -13,7 +16,7 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { formatTransparencyLog, type TimelineTone } from "@/utils/transparencyFormatter";
 import { 
   ShieldCheck, Image as ImageIcon, CheckCircle2, 
-  XCircle, Clock, Eye, AlertCircle, Loader2, Filter, History 
+  Eye, Loader2, History
 } from "lucide-react";
 
 const LOG_BADGE_CLASS: Record<TimelineTone, string> = {
@@ -31,43 +34,84 @@ const reviewStatuses = {
 } as const;
 
 export default function OrganizerTransparencyPage() {
+  const params = useSearchParams();
+  const { user, activeOrganization, isLoading } = useAuth();
+  if (isLoading) return <p role="status" className="py-12 text-center text-sm">Đang tải minh chứng…</p>;
+  return <ReviewWorkspace
+    key={`${user?.id}:${activeOrganization?.id}:${params.toString()}`}
+    eventId={params.get("eventId") || "ALL"}
+    tripId={params.get("tripId") || ""}
+    pointId={params.get("pointId") || ""}
+    pending={params.get("status") === "PENDING"}
+  />;
+}
+
+function ReviewWorkspace({ eventId, tripId, pointId, pending }: {
+  eventId: string; tripId: string; pointId: string; pending: boolean;
+}) {
   const { user, activeOrganization, isOrganizer } = useAuth();
   const { showToast } = useToast();
-  const { t, formatDate, formatDateTime } = useTranslation();
+  const { t, formatDateTime } = useTranslation();
 
   const [activeTab, setActiveTab] = useState<"EVIDENCE" | "LOGS">("EVIDENCE");
-  const [filterStatus, setFilterStatus] = useState<"ALL" | keyof typeof reviewStatuses>("ALL");
+  const [filterStatus, setFilterStatus] = useState<"ALL" | keyof typeof reviewStatuses>(pending ? "PENDING_REVIEW" : "ALL");
   const [previewPhoto, setPreviewPhoto] = useState<EnrichedEvidence | null>(null);
-  const organizationId = activeOrganization?.id;
+  const [reviewing, setReviewing] = useState<string>();
+  const organizationId = isOrganizer || user?.systemRole === "ADMIN" ? activeOrganization?.id : undefined;
   const organizationKey = user?.id && organizationId ? `${user.id}:${organizationId}` : null;
-  const [selection, setSelection] = useState({ organizationKey: null as string | null, eventId: "" });
-  const selectedEventId = selection.organizationKey === organizationKey ? selection.eventId : "";
+  const [selectedEventId, setSelectedEventId] = useState(eventId);
+  const [focusTrip, setFocusTrip] = useState(!!tripId && eventId !== "ALL");
 
   const eventOptions = useOrganizerEventOptions(user?.id, organizationId);
   const events = eventOptions.data ?? [];
+  const campaignNames = new Map(events.map((event) => [event.id, event.title]));
+  const allCampaigns = selectedEventId === "ALL";
+  const inOrganization = campaignNames.has(selectedEventId);
   const evidenceList = useOrganizerList(
     user?.id,
     organizationId,
     organizerService.evidence,
     selectedEventId,
     filterStatus === "ALL" ? undefined : reviewStatuses[filterStatus],
-    !!selectedEventId && activeTab === "EVIDENCE",
+    !focusTrip && activeTab === "EVIDENCE" && (allCampaigns || inOrganization),
   );
-  const filteredEvidences = evidenceList.data?.items ?? [];
-  const counts = evidenceList.data?.counts;
+  const tripPhotos = useTripEvidence(
+    user?.id, organizationId, selectedEventId,
+    focusTrip && inOrganization && activeTab === "EVIDENCE" ? tripId : undefined,
+  );
+  // Direct links use the authorized trip endpoint. Filtering the first page of
+  // campaign photos would hide older deliveries beyond the page boundary.
+  const focused = (tripPhotos.data ?? []).filter((photo) => !pointId || photo.distributionPointId === pointId);
+  const photos = focusTrip ? tripPhotos : evidenceList;
+  const filteredEvidences = focusTrip
+    ? focused.filter((photo) => filterStatus === "ALL" || photo.status === filterStatus)
+    : evidenceList.data?.items ?? [];
+  const counts = focusTrip && tripPhotos.data
+    ? focused.reduce<Record<string, number>>((result, photo) => {
+        if (photo.reviewStatus) result[photo.reviewStatus] = (result[photo.reviewStatus] ?? 0) + 1;
+        return result;
+      }, {})
+    : evidenceList.data?.counts;
+  const changeCampaign = (id: string) => {
+    evidenceList.first();
+    setSelectedEventId(id);
+    setFocusTrip(false);
+    setPreviewPhoto(null);
+  };
 
   const loadLogs = useCallback(
     (signal: AbortSignal) => organizerService.getEventLogs(selectedEventId, signal),
     [selectedEventId],
   );
   const logsQuery = useOrganizerQuery(
-    organizationKey && selectedEventId && activeTab === "LOGS" ? `${organizationKey}:${selectedEventId}` : null,
+    organizationKey && inOrganization && activeTab === "LOGS" ? `${organizationKey}:${selectedEventId}` : null,
     loadLogs,
   );
   const logs = logsQuery.data ?? [];
 
   const handleReviewEvidence = async (evidenceId: string, approvePublic: boolean) => {
-    if (!user) return;
+    if (!user || reviewing) return;
+    setReviewing(evidenceId);
     try {
       await transparencyService.reviewEvidence(
         evidenceId,
@@ -75,12 +119,18 @@ export default function OrganizerTransparencyPage() {
         user
       );
       showToast(
-        approvePublic ? t("common.saveSuccess") : t("common.updateSuccess"),
+        approvePublic ? "Đã duyệt công khai ảnh minh chứng." : "Ảnh minh chứng không còn hiển thị công khai.",
         approvePublic ? "success" : "info"
       );
-      evidenceList.refresh();
-    } catch (err: any) {
-      showToast(err.message || t("common.networkError"), "error");
+      if (!focusTrip && filteredEvidences.length === 1 && evidenceList.skip && filterStatus !== "ALL") {
+        evidenceList.previous();
+      } else {
+        photos.refresh();
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : t("common.networkError"), "error");
+    } finally {
+      setReviewing(undefined);
     }
   };
 
@@ -92,12 +142,11 @@ export default function OrganizerTransparencyPage() {
         <p className="text-xs text-slate-500 mt-1 mb-6">
           {t("common.organizerOnly")}
         </p>
-        <button
-          onClick={() => { window.location.href = "/login"; }}
-          className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold shadow-sm transition-colors"
+        <Link href="/login"
+          className="block w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold shadow-sm transition-colors"
         >
           {t("auth.demoOrganizer")}
-        </button>
+        </Link>
       </div>
     );
   }
@@ -117,19 +166,15 @@ export default function OrganizerTransparencyPage() {
         </div>
 
         {/* Tab switch & Event selector */}
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-3 sm:max-w-sm">
           <select
             aria-label="Chọn chiến dịch"
             value={selectedEventId}
-            onChange={(event) => {
-              evidenceList.first();
-              setSelection({ organizationKey, eventId: event.target.value });
-              setPreviewPhoto(null);
-            }}
+            onChange={(event) => changeCampaign(event.target.value)}
             aria-busy={eventOptions.isLoading}
-            className="px-3 py-1.5 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            className="w-full px-3 py-1.5 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
           >
-            <option value="">Chọn chiến dịch</option>
+            <option value="ALL">Tất cả chiến dịch</option>
             {events.map((event) => (
               <option key={event.id} value={event.id}>{event.title}</option>
             ))}
@@ -158,8 +203,23 @@ export default function OrganizerTransparencyPage() {
       </div>
 
       <OrganizerLoadError error={eventOptions.error} retry={eventOptions.refresh} label="Không thể tải danh sách chiến dịch" />
-      {selectedEventId && (activeTab === "EVIDENCE" ? (
+      {!organizationId ? (
+        <p role="status" className="text-sm text-slate-600">Vui lòng chọn tổ chức để xem minh chứng.</p>
+      ) : !allCampaigns && !inOrganization ? (
+        <div role="status" className="text-sm text-slate-600">
+          {eventOptions.isLoading ? "Đang tải chiến dịch…" : (
+            <>Không tìm thấy chiến dịch trong tổ chức này. <button type="button" onClick={() => changeCampaign("ALL")} className="font-semibold text-indigo-700">Xem tất cả chiến dịch</button></>
+          )}
+        </div>
+      ) : activeTab === "EVIDENCE" ? (
         <div className="space-y-6">
+          {focusTrip && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-indigo-50 px-4 py-3 text-xs text-indigo-900">
+              <span>Minh chứng chuyến xe <strong>{focused[0]?.trip?.tripCode}</strong>
+                {pointId && focused[0]?.distributionPoint?.name && ` · ${focused[0].distributionPoint.name}`}</span>
+              <button type="button" onClick={() => changeCampaign(selectedEventId)} className="font-semibold hover:underline">Xem cả chiến dịch</button>
+            </div>
+          )}
           {/* Status filter tabs */}
           <div className="flex items-center gap-2 border-b border-slate-200 pb-2 overflow-x-auto text-xs">
             {([
@@ -170,6 +230,7 @@ export default function OrganizerTransparencyPage() {
             ] as const).map((tab) => (
               <button
                 key={tab.key}
+                aria-pressed={filterStatus === tab.key}
                 onClick={() => { evidenceList.first(); setFilterStatus(tab.key); }}
                 className={`px-3 py-1.5 rounded-lg font-medium transition-colors whitespace-nowrap ${
                   filterStatus === tab.key
@@ -183,8 +244,8 @@ export default function OrganizerTransparencyPage() {
           </div>
 
           {/* Evidence Grid */}
-          <OrganizerLoadError error={evidenceList.error} retry={evidenceList.refresh} />
-          {evidenceList.isLoading ? (
+          <OrganizerLoadError error={photos.error} retry={photos.refresh} />
+          {photos.isLoading ? (
             <div className="py-16 flex justify-center items-center text-slate-500 gap-2">
               <Loader2 className="w-5 h-5 animate-spin text-indigo-600" />
               <span className="text-xs">{t("common.loading")}</span>
@@ -198,37 +259,39 @@ export default function OrganizerTransparencyPage() {
                 >
                   <div>
                     {/* Thumbnail */}
-                    <div 
+                    <button
+                      type="button"
+                      aria-label={`Xem ảnh tại ${ev.distributionPoint?.name || "điểm phát"}`}
                       onClick={() => setPreviewPhoto(ev)}
-                      className="relative aspect-video bg-slate-100 cursor-pointer overflow-hidden group"
+                      className="block w-full relative aspect-video bg-slate-100 cursor-pointer overflow-hidden group"
                     >
-                      <img
-                        loading="lazy"
-                        decoding="async"
+                      <EvidenceImage
                         src={ev.imageUrl}
-                        alt={ev.caption}
+                        alt={ev.caption || "Ảnh minh chứng"}
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                       />
                       <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white text-xs font-semibold gap-1.5">
                         <Eye className="w-4 h-4" />
                         {t("organizer.transparency.viewFullPhoto")}
                       </div>
-                    </div>
+                    </button>
 
                     <div className="p-5 space-y-3">
                       <div className="flex items-center justify-between">
                         <StatusBadge status={ev.status} />
-                        <span className="text-[11px] text-slate-400">{formatDate(ev.uploadedAt)}</span>
+                        <span className="text-[11px] text-slate-400">{formatDateTime(ev.uploadedAt)}</span>
                       </div>
 
-                      <h4 className="text-sm font-bold text-slate-900 line-clamp-2">{ev.caption}</h4>
+                      <h4 className="text-sm font-bold text-slate-900 line-clamp-2">{ev.caption || "Ảnh minh chứng bàn giao"}</h4>
 
                       <div className="space-y-1 text-xs text-slate-500">
+                        <div>Chiến dịch <strong className="text-slate-700">{campaignNames.get(ev.eventId) || "Đang cập nhật"}</strong></div>
                         <div>{t("organizer.transparency.pointLabel")} <strong className="text-slate-700">{ev.distributionPoint?.name || "Điểm phát"}</strong></div>
                         <div>{t("organizer.transparency.tripLabel")} <strong className="text-sky-700 font-mono">{ev.trip?.tripCode}</strong></div>
                         <div>{t("organizer.transparency.uploadedByLabel")} <span className="text-slate-800 font-medium">{ev.uploadedByName}</span></div>
                       </div>
 
+                      {!ev.privacyConfirmed && <p className="text-xs text-amber-800">Chưa xác nhận quyền riêng tư. Ảnh không được công khai.</p>}
                       {ev.privacyConfirmed && (
                         <div className="inline-flex items-center gap-1 text-[10px] text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
                           <CheckCircle2 className="w-3 h-3 text-emerald-600" />
@@ -239,10 +302,11 @@ export default function OrganizerTransparencyPage() {
                   </div>
 
                   {/* Actions */}
-                  <div className="p-4 bg-slate-50/80 border-t border-slate-100 flex items-center justify-between gap-2">
+                  <div className="p-4 bg-slate-50/80 border-t border-slate-100 flex items-center justify-between gap-2 [&_button:disabled]:cursor-not-allowed [&_button:disabled]:opacity-50">
                     {ev.status === "PENDING_REVIEW" ? (
                       <>
                         <button
+                          disabled={!!reviewing || !ev.privacyConfirmed}
                           onClick={() => handleReviewEvidence(ev.id, true)}
                           className="flex-1 py-1.5 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold shadow-sm transition-colors flex items-center justify-center gap-1"
                         >
@@ -250,6 +314,7 @@ export default function OrganizerTransparencyPage() {
                           {t("organizer.transparency.approvePublicBtn")}
                         </button>
                         <button
+                          disabled={!!reviewing}
                           onClick={() => handleReviewEvidence(ev.id, false)}
                           className="py-1.5 px-3 bg-slate-200 hover:bg-rose-50 text-slate-700 hover:text-rose-700 rounded-xl text-xs font-semibold transition-colors"
                         >
@@ -260,9 +325,10 @@ export default function OrganizerTransparencyPage() {
                       <div className="w-full flex items-center justify-between">
                         <span className="text-xs text-emerald-700 font-bold flex items-center gap-1">
                           <CheckCircle2 className="w-3.5 h-3.5" />
-                          {t("organizer.transparency.shownOnTrackingBadge")}
+                          {ev.privacyConfirmed ? t("organizer.transparency.shownOnTrackingBadge") : "Không hiển thị công khai"}
                         </span>
                         <button
+                          disabled={!!reviewing}
                           onClick={() => handleReviewEvidence(ev.id, false)}
                           className="text-[11px] text-slate-400 hover:text-rose-600 hover:underline"
                         >
@@ -273,6 +339,7 @@ export default function OrganizerTransparencyPage() {
                       <div className="w-full flex items-center justify-between">
                         <span className="text-xs text-slate-400">{t("organizer.transparency.rejectedStatusLabel")}</span>
                         <button
+                          disabled={!!reviewing || !ev.privacyConfirmed}
                           onClick={() => handleReviewEvidence(ev.id, true)}
                           className="text-[11px] text-indigo-600 hover:underline font-semibold"
                         >
@@ -284,19 +351,20 @@ export default function OrganizerTransparencyPage() {
                 </div>
               ))}
             </div>
-          ) : evidenceList.error ? null : (
+          ) : photos.error ? null : (
             <div className="bg-white rounded-2xl p-12 text-center border border-dashed border-slate-200">
               <ImageIcon className="w-10 h-10 text-slate-300 mx-auto mb-2" />
               <h3 className="text-sm font-semibold text-slate-700">{t("organizer.transparency.noEvidences")}</h3>
               <p className="text-xs text-slate-500 mt-1">
-                {t("organizer.transparency.noEvidencesDesc")}
+                {filterStatus === "ALL" ? t("organizer.transparency.noEvidencesDesc") : "Không có ảnh nào khớp với bộ lọc hiện tại."}
               </p>
             </div>
           )}
-          <OrganizerPagination skip={evidenceList.skip} nextSkip={evidenceList.data?.nextSkip} previous={evidenceList.previous} next={evidenceList.next} isLoading={evidenceList.isLoading} />
+          {!focusTrip && <OrganizerPagination skip={evidenceList.skip} nextSkip={evidenceList.data?.nextSkip} previous={evidenceList.previous} next={evidenceList.next} isLoading={evidenceList.isLoading} />}
         </div>
       ) : (
         <>
+        {allCampaigns && <p role="status" className="rounded-2xl border border-slate-200 bg-white p-6 text-center text-sm text-slate-600">Chọn một chiến dịch để xem nhật ký của chiến dịch đó.</p>}
         <OrganizerLoadError error={logsQuery.error} retry={logsQuery.refresh} />
         {logsQuery.isLoading && <p role="status" className="py-8 text-center text-xs text-slate-500">{t("common.loading")}</p>}
         {logsQuery.data && <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm overflow-hidden">
@@ -352,36 +420,9 @@ export default function OrganizerTransparencyPage() {
           </div>
         </div>}
         </>
-      ))}
-
-      {/* Photo Preview Modal */}
-      {previewPhoto && (
-        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-2xl w-full overflow-hidden shadow-2xl animate-scaleUp">
-            <div className="relative aspect-video bg-black">
-              <img
-                src={previewPhoto.imageUrl}
-                alt={previewPhoto.caption}
-                className="w-full h-full object-contain"
-              />
-            </div>
-            <div className="p-4 sm:p-6 bg-white flex items-start justify-between gap-4">
-              <div>
-                <h4 className="font-bold text-slate-900 text-sm">{previewPhoto.caption}</h4>
-                <p className="text-xs text-slate-500 mt-1">
-                  {formatDateTime(previewPhoto.uploadedAt)} • {previewPhoto.uploadedByName}
-                </p>
-              </div>
-              <button
-                onClick={() => setPreviewPhoto(null)}
-                className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 rounded-lg text-xs font-semibold text-slate-700"
-              >
-                {t("common.close")}
-              </button>
-            </div>
-          </div>
-        </div>
       )}
+
+      {previewPhoto && <EvidencePreview photo={previewPhoto} onClose={() => setPreviewPhoto(null)} />}
     </div>
   );
 }

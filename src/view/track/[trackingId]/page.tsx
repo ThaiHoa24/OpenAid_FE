@@ -19,6 +19,10 @@ import {
   ChevronDown,
   ChevronUp,
 } from "lucide-react";
+import { useAuth } from "@/hooks/useAuth";
+import { useOrganizerEventOptions } from "@/hooks/useOrganizerQuery";
+import { evidenceReviewHref } from "@/lib/evidence";
+import { EvidenceImage } from "@/components/ui/EvidencePhoto";
 import { transparencyService } from "@/services/transparencyService";
 import type { PublicTrackingResult } from "@/types";
 import { Badge } from "@/components/ui/Badge";
@@ -42,7 +46,15 @@ export default function TrackingDetailPage({
 }) {
   const resolvedParams = use(params);
   const trackingId = decodeURIComponent(resolvedParams.trackingId);
+  return <TrackingResult key={trackingId} trackingId={trackingId} />;
+}
+
+// Keep the preview and results tied to one tracking code, including client navigation.
+function TrackingResult({ trackingId }: { trackingId: string }) {
   const router = useRouter();
+  const { user, activeOrganization, isOrganizer } = useAuth();
+  // Never load private images here. Offer the authorized workspace as a separate destination.
+  const campaigns = useOrganizerEventOptions(isOrganizer ? user?.id : undefined, activeOrganization?.id);
 
   const [data, setData] = useState<PublicTrackingResult | null>(null);
   const [loading, setLoading] = useState(true);
@@ -59,13 +71,6 @@ export default function TrackingDetailPage({
   useEffect(() => {
     let isMounted = true;
     const controller = new AbortController();
-    setLoading(true);
-    setErrorMessage(null);
-    setData(null);
-    setRetryCode(trackingId);
-    setRetryInputError(null);
-    setShowAllTimeline(false);
-
     transparencyService
       .trackByTrackingId(trackingId, controller.signal)
       .then((res) => {
@@ -192,6 +197,7 @@ export default function TrackingDetailPage({
   }
 
   const { donation, batch, trip, distributionPoints, publicEvidences, timeline } = data;
+  const canManage = campaigns.data?.some((event) => event.id === donation.eventId);
 
   return (
     <div className="max-w-[1240px] mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-10">
@@ -324,42 +330,46 @@ export default function TrackingDetailPage({
           </div>
 
           {/* Verified Evidence Photos */}
-          {publicEvidences.length > 0 && (
-            <div className="bg-white rounded-3xl p-6 sm:p-8 border border-[#E5E7E0] shadow-xs space-y-6">
-              <div>
-                <h3 className="text-lg font-bold text-[#1C2B24] flex items-center gap-2">
-                  <ShieldCheck className="w-5 h-5 text-emerald-600" />
-                  <span>Hình ảnh bằng chứng thực địa</span>
-                </h3>
-                <p className="text-xs text-[#5F6F66] mt-1">
-                  Hình ảnh đã được ban điều phối kiểm duyệt đối soát và tuân thủ chính sách bảo vệ nhân phẩm người nhận.
+          <section aria-label="Ảnh minh chứng" className="space-y-4 rounded-3xl border border-[#E5E7E0] bg-white p-6 shadow-xs sm:p-8">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h3 className="flex items-center gap-2 text-lg font-bold text-[#1C2B24]">
+                <ShieldCheck className="size-5 text-emerald-600" />
+                Ảnh minh chứng bàn giao
+              </h3>
+              {trip && canManage && (
+                <Link href={evidenceReviewHref(donation.eventId, trip.id)}
+                  className="inline-flex items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-900 hover:bg-emerald-100">
+                  Xem và duyệt ảnh của chuyến xe <ArrowRight className="size-3.5" />
+                </Link>
+              )}
+            </div>
+            {publicEvidences.length === 0 ? (
+              <div className="rounded-2xl bg-[#FAF9F6] p-4 text-sm text-[#1C2B24]">
+                <p className="font-semibold">Chưa có ảnh minh chứng công khai.</p>
+                <p className="mt-1 text-xs leading-relaxed text-[#5F6F66]">
+                  {trip
+                    ? "Thông tin bàn giao và ảnh được cập nhật riêng. Ảnh chỉ xuất hiện tại đây sau khi được duyệt công khai."
+                    : "Ảnh sẽ xuất hiện sau khi có bàn giao tại điểm phát và được duyệt công khai."}
                 </p>
               </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
-                {publicEvidences.map((ev, i) => (
-                  <button
-                    key={i}
-                    type="button"
-                    onClick={() => setSelectedPhoto(ev)}
-                    className="group relative rounded-2xl overflow-hidden aspect-[4/3] bg-slate-100 cursor-pointer border border-[#E5E7E0]"
-                  >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      loading="lazy"
-                      decoding="async"
-                      src={ev.imageUrl}
-                      alt={ev.caption}
-                      className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
-                    />
-                    <div className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 transition flex items-center justify-center text-white">
-                      <Eye className="w-5 h-5" />
-                    </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+                {publicEvidences.map((ev) => (
+                  <button key={ev.id} type="button" onClick={() => setSelectedPhoto(ev)}
+                    className="group min-w-0 cursor-pointer text-left">
+                    <span className="relative block aspect-[4/3] overflow-hidden rounded-2xl border border-[#E5E7E0] bg-slate-100">
+                      <EvidenceImage src={ev.imageUrl} alt={ev.caption || "Minh chứng bàn giao"}
+                        className="size-full object-cover transition duration-300 group-hover:scale-105" />
+                      <span className="absolute inset-0 flex items-center justify-center bg-black/30 text-white opacity-0 transition group-hover:opacity-100">
+                        <Eye className="size-5" />
+                      </span>
+                    </span>
+                    <span className="mt-1.5 block text-xs font-semibold text-[#1C2B24]">{ev.distributionPointName}</span>
                   </button>
                 ))}
               </div>
-            </div>
-          )}
+            )}
+          </section>
         </div>
 
         {/* Right 5 Columns: Vertical Transparency Timeline */}
@@ -480,17 +490,17 @@ export default function TrackingDetailPage({
               </span>
               <button
                 type="button"
+                aria-label="Đóng ảnh"
                 onClick={() => setSelectedPhoto(null)}
                 className="p-1 rounded-full hover:bg-slate-100"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
+            <EvidenceImage
               src={selectedPhoto.imageUrl}
               alt={selectedPhoto.caption}
-              className="w-full rounded-2xl max-h-[350px] object-cover"
+              className="w-full rounded-2xl max-h-[65vh] object-contain"
             />
             <p className="text-xs text-[#5F6F66] px-1">{selectedPhoto.caption}</p>
           </div>
