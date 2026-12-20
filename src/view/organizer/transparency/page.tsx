@@ -10,10 +10,19 @@ import { OrganizerLoadError, OrganizerPagination } from "@/components/ui/Organiz
 import { organizerService } from "@/services/organizerService";
 import { transparencyService, type EnrichedEvidence } from "@/services/transparencyService";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { formatTransparencyLog, type TimelineTone } from "@/utils/transparencyFormatter";
 import { 
   ShieldCheck, Image as ImageIcon, CheckCircle2, 
   XCircle, Clock, Eye, AlertCircle, Loader2, Filter, History 
 } from "lucide-react";
+
+const LOG_BADGE_CLASS: Record<TimelineTone, string> = {
+  forest: "text-[#1F4D36] bg-[#EDF6F0] border-[#B0D9BD]",
+  amber: "text-amber-800 bg-amber-50 border-amber-200",
+  sky: "text-sky-800 bg-sky-50 border-sky-200",
+  rose: "text-rose-800 bg-rose-50 border-rose-200",
+  slate: "text-slate-700 bg-slate-100 border-slate-200",
+};
 
 const reviewStatuses = {
   PENDING_REVIEW: "PENDING",
@@ -306,28 +315,38 @@ export default function OrganizerTransparencyPage() {
                 {logs.length === 0 && (
                   <tr><td colSpan={5} className="py-8 text-center text-xs text-slate-500">Chưa có nhật ký.</td></tr>
                 )}
-                {logs.map((l) => (
-                  <tr key={l.id} className="hover:bg-slate-50/50">
-                    <td className="py-3.5 px-4 whitespace-nowrap text-slate-500">
-                      {formatDateTime(l.timestamp)}
-                    </td>
-                    <td className="py-3.5 px-4">
-                      <div className="font-bold text-slate-900">{l.actorName}</div>
-                      <div className="text-[10px] text-slate-400">{l.actorRole}</div>
-                    </td>
-                    <td className="py-3.5 px-4 whitespace-nowrap">
-                      <span className="font-mono font-bold text-indigo-900 bg-indigo-50 px-2 py-0.5 rounded border border-indigo-200">
-                        {l.action}
-                      </span>
-                    </td>
-                    <td className="py-3.5 px-4 whitespace-nowrap text-slate-500">
-                      {l.entityType}
-                    </td>
-                    <td className="py-3.5 px-4 text-slate-700 max-w-md">
-                      {l.description}
-                    </td>
-                  </tr>
-                ))}
+                {logs.map((l) => {
+                  const formatted = formatTransparencyLog(l);
+                  return (
+                    <tr key={l.id} className="hover:bg-slate-50/50">
+                      <td className="py-3.5 px-4 whitespace-nowrap text-slate-500">
+                        {formatDateTime(l.timestamp)}
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <div className="font-bold text-slate-900">{l.actorName}</div>
+                        {formatted.actorRoleLabel && (
+                          <div className="text-[10px] text-slate-500">{formatted.actorRoleLabel}</div>
+                        )}
+                      </td>
+                      <td className="py-3.5 px-4 whitespace-nowrap">
+                        <span className={`inline-flex items-center font-semibold px-2.5 py-0.5 rounded-full border ${LOG_BADGE_CLASS[formatted.tone]}`}>
+                          {formatted.title}
+                        </span>
+                      </td>
+                      <td className="py-3.5 px-4 whitespace-nowrap text-slate-600">
+                        {formatted.entityTypeLabel || l.entityType}
+                      </td>
+                      <td className="py-3.5 px-4 text-slate-700 max-w-md">
+                        <p className="leading-relaxed">{formatted.description}</p>
+                        {formatted.statusLabel && (
+                          <span className="inline-flex items-center mt-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">
+                            {formatted.statusLabel}
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

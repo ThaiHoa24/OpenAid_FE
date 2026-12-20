@@ -16,11 +16,24 @@ import {
   AlertCircle,
   Eye,
   X,
+  ChevronDown,
+  ChevronUp,
 } from "lucide-react";
 import { transparencyService } from "@/services/transparencyService";
 import type { PublicTrackingResult } from "@/types";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { formatTransparencyLog, type TimelineTone } from "@/utils/transparencyFormatter";
+
+const TIMELINE_DOT_CLASS: Record<TimelineTone, string> = {
+  forest: "bg-[#1F4D36]",
+  amber: "bg-[#F28C1B]",
+  sky: "bg-sky-600",
+  rose: "bg-rose-600",
+  slate: "bg-slate-400",
+};
+
+const INITIAL_TIMELINE_COUNT = 6;
 
 export default function TrackingDetailPage({
   params,
@@ -41,6 +54,7 @@ export default function TrackingDetailPage({
     caption: string;
     distributionPointName: string;
   } | null>(null);
+  const [showAllTimeline, setShowAllTimeline] = useState(false);
 
   useEffect(() => {
     let isMounted = true;
@@ -50,6 +64,7 @@ export default function TrackingDetailPage({
     setData(null);
     setRetryCode(trackingId);
     setRetryInputError(null);
+    setShowAllTimeline(false);
 
     transparencyService
       .trackByTrackingId(trackingId, controller.signal)
@@ -349,42 +364,101 @@ export default function TrackingDetailPage({
 
         {/* Right 5 Columns: Vertical Transparency Timeline */}
         <div className="lg:col-span-5 bg-white rounded-3xl p-6 sm:p-8 border border-[#E5E7E0] shadow-xs space-y-6">
-          <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+          <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
             <h3 className="text-lg font-bold text-[#1C2B24] flex items-center gap-2">
               <Clock className="w-5 h-5 text-[#1F4D36]" />
               <span>Dòng thời gian minh bạch</span>
             </h3>
-            <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full">
-              Bất biến
-            </span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {timeline.length > 0 && (
+                <span className="text-[11px] font-semibold text-[#5F6F66] bg-[#FAF9F6] border border-[#E5E7E0] px-2 py-0.5 rounded-full tabular-nums">
+                  {timeline.length} mốc
+                </span>
+              )}
+              <span className="text-[11px] font-bold text-[#1F4D36] bg-[#EDF6F0] border border-[#D6ECDC] px-2.5 py-0.5 rounded-full">
+                Bất biến
+              </span>
+            </div>
           </div>
 
-          <div className="relative pl-6 space-y-8 before:absolute before:left-2 before:top-2 before:bottom-2 before:w-0.5 before:bg-[#E5E7E0]">
-            {timeline.map((log) => (
-              <div key={log.id} className="relative space-y-1 text-xs">
-                {/* Timeline dot */}
-                <span className="absolute -left-6 top-1 w-4 h-4 rounded-full border-2 border-white bg-[#1F4D36] shadow-xs" />
+          {timeline.length === 0 ? (
+            <p className="text-xs text-[#5F6F66] py-4 text-center">
+              Chưa có mốc nhật ký minh bạch nào được ghi nhận.
+            </p>
+          ) : (
+            <>
+              <div className="relative pl-6 space-y-6 before:absolute before:left-[7px] before:top-2 before:bottom-2 before:w-0.5 before:bg-[#E5E7E0]">
+                {(showAllTimeline ? timeline : timeline.slice(0, INITIAL_TIMELINE_COUNT)).map((log) => {
+                  const formatted = formatTransparencyLog(log);
+                  const dotColor = TIMELINE_DOT_CLASS[formatted.tone];
+                  return (
+                    <div key={log.id} className="relative space-y-1.5 text-xs">
+                      {/* Timeline dot */}
+                      <span
+                        className={`absolute -left-6 top-1 w-4 h-4 rounded-full border-2 border-white shadow-xs ${dotColor}`}
+                      />
 
-                <div className="flex items-center justify-between text-[#5F6F66]">
-                  <span className="font-bold text-[#1C2B24]">{log.action}</span>
-                  <span className="text-[10px] font-mono">
-                    {new Date(log.timestamp).toLocaleTimeString("vi-VN", {
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })}
-                  </span>
-                </div>
+                      <div className="flex items-start justify-between gap-3">
+                        <span className="font-bold text-[#1C2B24] leading-snug">
+                          {formatted.title}
+                        </span>
+                        <span className="text-[11px] font-mono text-[#5F6F66] shrink-0 tabular-nums">
+                          {new Date(log.timestamp).toLocaleTimeString("vi-VN", {
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })}
+                        </span>
+                      </div>
 
-                <p className="text-[#5F6F66] leading-relaxed">{log.description}</p>
+                      <p className="text-[#5F6F66] leading-relaxed">
+                        {formatted.description}
+                      </p>
 
-                <div className="flex items-center gap-2 pt-0.5 text-[10px] text-[#5F6F66]/80">
-                  <span className="font-semibold text-[#1F4D36]">{log.actorRole}</span>
-                  <span>•</span>
-                  <span>{new Date(log.timestamp).toLocaleDateString("vi-VN")}</span>
-                </div>
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pt-0.5 text-[11px] text-[#5F6F66]/90">
+                        <span>{new Date(log.timestamp).toLocaleDateString("vi-VN")}</span>
+                        {formatted.statusLabel && (
+                          <>
+                            <span className="text-[#D6DCD3]">•</span>
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#FAF9F6] text-[#1F4D36] border border-[#E5E7E0]">
+                              {formatted.statusLabel}
+                            </span>
+                          </>
+                        )}
+                        {formatted.actorRoleLabel && (
+                          <>
+                            <span className="text-[#D6DCD3]">•</span>
+                            <span className="font-semibold text-[#1F4D36]">
+                              {formatted.actorRoleLabel}
+                            </span>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
-            ))}
-          </div>
+
+              {timeline.length > INITIAL_TIMELINE_COUNT && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllTimeline((prev) => !prev)}
+                  className="w-full flex items-center justify-center gap-1.5 py-2.5 px-4 rounded-xl border border-[#E5E7E0] bg-[#FAF9F6] hover:bg-[#EDF6F0] hover:border-[#B0D9BD] text-xs font-semibold text-[#1F4D36] transition-colors cursor-pointer"
+                >
+                  {showAllTimeline ? (
+                    <>
+                      <span>Thu gọn dòng thời gian</span>
+                      <ChevronUp className="w-4 h-4" />
+                    </>
+                  ) : (
+                    <>
+                      <span>Xem thêm {timeline.length - INITIAL_TIMELINE_COUNT} mốc sự kiện khác</span>
+                      <ChevronDown className="w-4 h-4" />
+                    </>
+                  )}
+                </button>
+              )}
+            </>
+          )}
 
           {/* Privacy Notice Box */}
           <div className="p-3.5 rounded-2xl bg-[#FAF9F6] border border-[#E5E7E0] text-[11px] text-[#5F6F66] space-y-1">

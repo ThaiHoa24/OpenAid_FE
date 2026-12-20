@@ -479,6 +479,113 @@ export const vi = {
     photoUrlLabel: "Đường dẫn ảnh minh chứng (URL)",
   },
 
+  transparencyActions: {
+    DONATION_PLEDGED: {
+      title: "Đăng ký cam kết quyên góp",
+      desc: "Nhà hảo tâm đã gửi cam kết đóng góp hiện vật vào chiến dịch.",
+    },
+    DONATION_RECEIVED: {
+      title: "Tiếp nhận hiện vật tại kho",
+      desc: "Ban tổ chức đã kiểm đếm và xác nhận nhập kho hiện vật.",
+    },
+    DONATION_CANCELLED: {
+      title: "Hủy cam kết quyên góp",
+      desc: "Khoản cam kết quyên góp hiện vật đã được hủy.",
+    },
+    DONATION_REJECTED: {
+      title: "Từ chối tiếp nhận hiện vật",
+      desc: "Khoản quyên góp không đạt điều kiện tiếp nhận tại kho.",
+    },
+    BATCH_CREATED: {
+      title: "Tạo lô hàng cứu trợ",
+      desc: "Hiện vật đã được gom nhóm và đóng gói thành lô hàng mới.",
+    },
+    BATCH_READY: {
+      title: "Lô hàng sẵn sàng vận chuyển",
+      desc: "Lô hàng đã hoàn tất đóng gói, sẵn sàng xếp lên chuyến xe phân phối.",
+    },
+    BATCH_RECONCILED: {
+      title: "Đối soát & chốt sổ lô hàng",
+      desc: "Ban tổ chức đã hoàn tất đối soát số lượng phát, tồn và hao hụt của lô hàng.",
+    },
+    TRIP_CREATED: {
+      title: "Lập kế hoạch chuyến xe phân phối",
+      desc: "Chuyến xe vận chuyển hàng cứu trợ đã được khởi tạo và phân công lộ trình.",
+    },
+    TRIP_STATUS_CHANGED: {
+      title: "Cập nhật trạng thái chuyến xe",
+      desc: "Trạng thái di chuyển của chuyến xe phân phối đã được cập nhật.",
+    },
+    DISTRIBUTION_RECORDED: {
+      title: "Ghi nhận trao quà thực địa",
+      desc: "Đoàn cứu trợ đã bàn giao hiện vật tại điểm phân phát và ghi nhận số lượng.",
+    },
+    EVIDENCE_UPLOADED: {
+      title: "Tải lên ảnh minh chứng",
+      desc: "Hình ảnh thực địa đã được tải lên hệ thống kèm cam kết quyền riêng tư.",
+    },
+    EVIDENCE_SUBMITTED: {
+      title: "Gửi minh chứng chờ kiểm duyệt",
+      desc: "Ảnh minh chứng trao quà đã được gửi tới Ban Tổ Chức để đối soát.",
+    },
+    EVIDENCE_APPROVED: {
+      title: "Duyệt công khai ảnh minh chứng",
+      desc: "Ban tổ chức đã kiểm duyệt và công khai hình ảnh minh chứng trên cổng tra cứu.",
+    },
+    EVIDENCE_REJECTED: {
+      title: "Từ chối công khai ảnh minh chứng",
+      desc: "Hình ảnh chưa đáp ứng tiêu chuẩn kiểm duyệt công khai.",
+    },
+    EVENT_STATUS_CHANGED: {
+      title: "Cập nhật trạng thái chiến dịch",
+      desc: "Trạng thái hoạt động của chiến dịch cứu trợ đã được cập nhật.",
+    },
+    EVENT_SUBMITTED_FOR_APPROVAL: {
+      title: "Gửi duyệt chiến dịch",
+      desc: "Ban tổ chức đã gửi hồ sơ chiến dịch chờ quản trị hệ thống phê duyệt.",
+    },
+    EVENT_SUSPENDED_BY_ADMIN: {
+      title: "Tạm dừng chiến dịch",
+      desc: "Quản trị hệ thống đã tạm dừng chiến dịch để rà soát.",
+    },
+    ORGANIZATION_REVIEWED: {
+      title: "Xét duyệt tổ chức thiện nguyện",
+      desc: "Hồ sơ xác minh của tổ chức thiện nguyện đã được xét duyệt.",
+    },
+    VOLUNTEER_APPLIED: {
+      title: "Đăng ký tình nguyện viên",
+      desc: "Tình nguyện viên đã nộp đơn tham gia hỗ trợ chiến dịch.",
+    },
+    VOLUNTEER_APPROVED: {
+      title: "Duyệt tình nguyện viên",
+      desc: "Ban tổ chức đã phê duyệt tình nguyện viên tham gia chiến dịch.",
+    },
+    VOLUNTEER_REJECTED: {
+      title: "Từ chối đơn tình nguyện viên",
+      desc: "Đơn đăng ký tình nguyện viên chưa phù hợp hoặc đã đủ chỉ tiêu.",
+    },
+    VOLUNTEER_CHECKED_IN: {
+      title: "Tình nguyện viên check-in",
+      desc: "Tình nguyện viên đã điểm danh bắt đầu ca trực thực địa.",
+    },
+    VOLUNTEER_CHECKED_OUT: {
+      title: "Tình nguyện viên check-out",
+      desc: "Tình nguyện viên đã điểm danh hoàn thành ca trực.",
+    },
+  },
+
+  entityTypes: {
+    DONATION: "Quyên góp",
+    BATCH: "Lô hàng",
+    TRIP: "Chuyến xe",
+    EVENT: "Chiến dịch",
+    EVIDENCE: "Minh chứng",
+    ORGANIZATION: "Tổ chức",
+    VOLUNTEER: "Tình nguyện viên",
+    DISTRIBUTION_POINT: "Điểm phân phát",
+    DISTRIBUTION_RECORD: "Biên bản trao quà",
+  },
+
   organizer: {
     dashboard: {
       title: "Bảng Điều Hành Cứu Trợ",
