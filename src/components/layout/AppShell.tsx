@@ -2,7 +2,7 @@
 
 import React, { useEffect } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import {
   Calendar,
   Gift,
@@ -24,7 +24,6 @@ import { FloatingChatButton } from "@/components/chatbot/FloatingChatButton";
 import { useAuth } from "@/hooks/useAuth";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
-  const router = useRouter();
   const pathname = usePathname();
   const { activeOrganization, logout } = useAuth();
 
@@ -146,10 +145,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
                   <button
                     type="button"
-                    onClick={() => {
-                      logout();
-                      router.push("/login");
-                    }}
+                    onClick={logout}
                     className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 transition w-full cursor-pointer mt-2"
                   >
                     <LogOut className="w-4 h-4 shrink-0 text-rose-500" />
@@ -209,10 +205,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
                   <button
                     type="button"
-                    onClick={() => {
-                      logout();
-                      router.push("/login");
-                    }}
+                    onClick={logout}
                     className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 transition w-full cursor-pointer mt-2"
                   >
                     <LogOut className="w-4 h-4 shrink-0 text-rose-500" />

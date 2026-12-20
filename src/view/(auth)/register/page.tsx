@@ -272,7 +272,7 @@ export default function RegisterPage() {
               </div>
 
               {/* Form */}
-              <form onSubmit={handleSubmit} className="space-y-2.5">
+              <form onSubmit={handleSubmit} className="auth-form space-y-2.5">
                 {/* Full Name */}
                 <div className="space-y-1">
                   <div
@@ -288,6 +288,8 @@ export default function RegisterPage() {
                     <div className="flex items-center">
                       <input
                         type="text"
+                        name="fullName"
+                        autoComplete="name"
                         value={formData.fullName}
                         onChange={(e) => {
                           setFormData({ ...formData, fullName: e.target.value });
@@ -322,6 +324,8 @@ export default function RegisterPage() {
                         <div className="flex items-center">
                           <input
                             type="text"
+                            name="organizationName"
+                            autoComplete="organization"
                             value={formData.organizationName}
                             onChange={(e) => {
                               setFormData({ ...formData, organizationName: e.target.value });
@@ -345,6 +349,7 @@ export default function RegisterPage() {
                       </label>
                       <input
                         type="text"
+                        name="organizationDescription"
                         value={formData.organizationDescription}
                         onChange={(e) =>
                           setFormData({ ...formData, organizationDescription: e.target.value })
@@ -384,6 +389,8 @@ export default function RegisterPage() {
                       <div className="flex items-center">
                         <input
                           type="email"
+                          name="email"
+                          autoComplete="email"
                           value={formData.email}
                           onChange={(e) => {
                             setFormData({ ...formData, email: e.target.value });
@@ -409,6 +416,8 @@ export default function RegisterPage() {
                       <div className="flex items-center">
                         <input
                           type="tel"
+                          name="phone"
+                          autoComplete="tel"
                           value={formData.phone}
                           onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
                           placeholder="0912 345 678"
@@ -436,6 +445,8 @@ export default function RegisterPage() {
                       <div className="flex items-center">
                         <input
                           type={showPassword ? "text" : "password"}
+                          name="password"
+                          autoComplete="new-password"
                           value={formData.password}
                           onChange={(e) => {
                             setFormData({ ...formData, password: e.target.value });
@@ -472,6 +483,8 @@ export default function RegisterPage() {
                       <div className="flex items-center">
                         <input
                           type={showConfirmPassword ? "text" : "password"}
+                          name="confirmPassword"
+                          autoComplete="new-password"
                           value={formData.confirmPassword}
                           onChange={(e) => {
                             setFormData({ ...formData, confirmPassword: e.target.value });
@@ -551,7 +564,7 @@ export default function RegisterPage() {
             </div>
 
             {/* OTP Form */}
-            <form onSubmit={handleVerifyOtp} className="space-y-4">
+            <form onSubmit={handleVerifyOtp} className="auth-form space-y-4">
               <div className="space-y-1">
                 <div
                   className={`bg-[#222836] border rounded-2xl p-3 relative flex flex-col items-center justify-center transition-all ${
@@ -565,6 +578,8 @@ export default function RegisterPage() {
                   </label>
                   <input
                     type="text"
+                    name="otp"
+                    autoComplete="one-time-code"
                     maxLength={6}
                     value={otp}
                     onChange={(e) => {

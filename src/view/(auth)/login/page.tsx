@@ -138,7 +138,7 @@ export default function LoginPage() {
               </div>
 
               {/* Form */}
-              <form onSubmit={handleLogin} className="space-y-3">
+              <form onSubmit={handleLogin} className="auth-form space-y-3">
                 {/* Email Input */}
                 <div className="space-y-0.5">
                   <div
@@ -154,6 +154,8 @@ export default function LoginPage() {
                     <div className="flex items-center">
                       <input
                         type="email"
+                        name="email"
+                        autoComplete="username"
                         value={email}
                         onChange={(e) => {
                           setEmail(e.target.value);
@@ -186,6 +188,8 @@ export default function LoginPage() {
                     <div className="flex items-center">
                       <input
                         type={showPassword ? "text" : "password"}
+                        name="password"
+                        autoComplete="current-password"
                         value={password}
                         onChange={(e) => {
                           setPassword(e.target.value);

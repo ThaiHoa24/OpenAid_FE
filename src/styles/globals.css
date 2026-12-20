@@ -73,6 +73,21 @@ body {
   text-rendering: optimizeLegibility;
 }
 
+/* Chromium previews saved credentials before :autofill matches. Keep the
+   inset the same color as the field wrapper even during that preview. */
+.auth-form input {
+  color-scheme: dark;
+  -webkit-background-clip: text;
+  background-clip: text;
+  box-shadow: inset 0 0 0 2em #222836;
+  -webkit-text-fill-color: #fff;
+  caret-color: #fff;
+}
+
+.auth-form input::placeholder {
+  -webkit-text-fill-color: currentColor;
+}
+
 /* Headings use Plus Jakarta Sans with refined letter spacing */
 h1, h2, h3, h4, h5, h6 {
   font-family: var(--font-heading), system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
